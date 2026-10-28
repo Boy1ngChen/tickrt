@@ -31,7 +31,7 @@ ctest --test-dir build --output-on-failure
 
 Worktrees are managed by Orca. The repo is registered as `tickrt`.
 
-- Create: `orca worktree create --repo name:tickrt --name <type>-<short-name> --no-parent` (lands in `~/orca/workspaces/tickrt/<name>` on branch `<name>`).
+- Create: `orca worktree create --repo name:tickrt --name <type>-<short-name> --no-parent` (lands in `~/orca/workspaces/tickrt/<name>` on branch `Boy1ngChen/<name>`).
 - List: `orca worktree list --repo name:tickrt`; overview of agents: `orca worktree ps`.
 - Remove: `orca worktree rm --worktree path:<path>` (removes the checkout and its branch).
 - The Orca CLI occasionally hangs; wrap calls as `perl -e 'alarm 60; exec @ARGV' orca ...`.
@@ -45,15 +45,13 @@ Worktrees are managed by Orca. The repo is registered as `tickrt`.
    - Simple requirement: implement directly, add or update tests, run the full test suite, verify the result, then go to step 7.
    - Complex requirement: continue with step 4.
 4. **Plan.** Write a detailed plan with `superpowers:writing-plans`. Mark which tasks are independent (disjoint files, no ordering) so they can run in parallel.
-5. **Codex plan review.**
-   - Use the official Codex plugin: the Agent tool with `subagent_type: "codex:codex-rescue"`, read-only (no `--write`), `--model gpt-6.1-sol --effort xhigh`. Give it the absolute spec and plan paths and ask for issues ranked P0 / P1 / P2, each with the plan section it refers to.
-   - Fix every P0 and P1; fix P2 when it is worth it. Re-review. At most three review rounds; stop early once no P0 or P1 remains.
-   - Then hand the final plan to the user, together with a digest of the Codex feedback in no more than five sentences. Wait for approval before executing.
+5. **Codex plan review.** Run the `codex-plan-review` skill with the absolute spec and plan paths. It reviews in a fresh read-only Codex session (`gpt-6.1-sol`, `xhigh`) through the official Codex plugin, fixes every P0 and P1, stops after at most three rounds, and ends with a digest of no more than five sentences. Hand the final plan and the digest to the user and wait for approval before executing.
 6. **Execute and Codex diff review.**
    - Execute the plan, either in this session or in parallel through Orca orchestration (next section), and run all tests.
-   - Run Codex again with the same tool and settings, read-only, asking whether the branch diff against `main` matches the plan and spec, with findings ranked P0 / P1 / P2.
-   - Fix confirmed problems and re-run the review, at most three rounds; if problems remain, stop and ask the user.
-   - When the diff matches, give the user concrete verification steps and wait for their confirmation.
+   - Run the `codex-diff-review` skill against `origin/main` with the absolute spec and plan paths. It fixes every P0 and P1 in at most three rounds and stops to ask the user if any remain.
+   - When the diff matches, give the user the verification steps it produced and wait for their confirmation.
+
+Both review skills come from the private `Boy1ngChen/agent-skills` repository and are installed globally in `~/.claude/skills/`. Their review logs go to `docs/superpowers/reviews/`, which stays untracked.
 7. **Finish.** Push the branch, open a PR with `gh`, squash-merge it, delete the remote and local branch, and remove the worktree.
 
 ## Parallel execution with Orca orchestration
@@ -75,7 +73,7 @@ Use it when an approved plan has at least two independent tasks. Keep strictly s
 
 - Work only inside your own worktree. Never edit the main checkout; you may read the spec and plan there by absolute path.
 - Do only your task. Follow TDD and run the full test suite before reporting.
-- Run the Codex diff review yourself (step 6 above) and fix until no P0 or P1 remains, at most three rounds.
+- Run `codex-diff-review` yourself with your task sections as the scope, and fix until no P0 or P1 remains. Put its summary and verification steps in your `worker_done` report.
 - Push your branch and open a PR, but never merge it; the coordinator does that.
 - Ask the coordinator with `orchestration ask` instead of guessing whenever a decision is needed.
 - Do not edit `CLAUDE.md` unless your task is about it; put proposed changes in your `worker_done` summary instead.
