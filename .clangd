@@ -1,0 +1,3 @@
+# Point clangd (editor code intelligence) at the compile commands CMake writes into build/.
+CompileFlags:
+  CompilationDatabase: build
