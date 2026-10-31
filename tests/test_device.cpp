@@ -243,6 +243,58 @@ TEST(Device, WaitBlocksUntilSignal) {
   EXPECT_EQ(h.dev.regs().fence[1], 2u);
 }
 
+TEST(Device, WaitOnQueueFenceBlocksUntilCompletion) {
+  Harness h;
+  h.submit(1, {Opcode::Wait, 0, 10, {static_cast<uint64_t>(WaitKind::QueueFence), 0, 2, 0, 0, 0}});
+  h.submit(1, signal(11, 7, 1));
+  h.submit(0, copy(20, makeDeviceAddr(0, 0), h.heapAddr(0), 64));
+  h.submit(0, copy(21, makeDeviceAddr(0, 64), h.heapAddr(0), 64));
+
+  // Tick by tick: queue 1 must not be fetched before queue 0's second copy completes.
+  Harness s;
+  s.submit(1, {Opcode::Wait, 0, 10, {static_cast<uint64_t>(WaitKind::QueueFence), 0, 2, 0, 0, 0}});
+  s.submit(1, signal(11, 7, 1));
+  s.submit(0, copy(20, makeDeviceAddr(0, 0), s.heapAddr(0), 64));
+  s.submit(0, copy(21, makeDeviceAddr(0, 64), s.heapAddr(0), 64));
+  for (int i = 0; i < 10000 && s.next() != kNever; ++i) {
+    if (s.dev.regs().fence[0] < 2) EXPECT_EQ(s.dev.regs().rptr[1], 0u) << "cycle " << s.cycle;
+    s.tick();
+    ++s.cycle;
+  }
+
+  h.runUntilIdle();
+  const auto end21 = h.event(TraceComp::Dma, TraceKind::End, 21);
+  const auto wait_begin = h.event(TraceComp::CommandProcessor, TraceKind::Begin, 10);
+  ASSERT_TRUE(end21 && wait_begin);
+  EXPECT_EQ(wait_begin->cycle, end21->cycle + 1);  // completions land after the selection step
+  EXPECT_EQ(h.dev.regs().fence[1], 2u);
+  EXPECT_EQ(h.dev.regs().semaphore[7], 1u);
+  EXPECT_EQ(h.trace.hash(), s.trace.hash());  // event skipping gives the same trace as ticking
+}
+
+TEST(Device, CopyReadsAtStartWritesAtEnd) {
+  Harness h;
+  h.host.write(h.L.heap_begin, std::vector<uint8_t>(16, 0x11));
+  h.dev.memory().write(0, std::vector<uint8_t>(16, 0x22));
+  h.submit(0, copy(1, makeDeviceAddr(0, 0), h.heapAddr(0), 16));
+
+  h.runThrough(100);
+  ASSERT_TRUE(h.dev.dmaJobs()[0]);
+  const uint64_t finish = h.dev.dmaJobs()[0]->finish_cycle;
+  EXPECT_EQ(finish, 100u + 1001u);
+  h.host.write(h.L.heap_begin, std::vector<uint8_t>(16, 0x33));  // the source was already read
+
+  std::vector<uint8_t> dst(16);
+  h.runThrough(finish - 1);
+  h.dev.memory().read(0, dst);
+  EXPECT_EQ(dst, std::vector<uint8_t>(16, 0x22));
+  EXPECT_EQ(h.dev.regs().fence[0], 0u);
+  h.runThrough(finish);
+  h.dev.memory().read(0, dst);
+  EXPECT_EQ(dst, std::vector<uint8_t>(16, 0x11));
+  EXPECT_EQ(h.dev.regs().fence[0], 1u);
+}
+
 TEST(Device, IllegalAddressHalts) {
   Harness h;
   const uint64_t end = h.mc.device.device_memory_bytes;
@@ -354,15 +406,26 @@ TEST(Device, RepeatedSignalIsTraced) {
 
 TEST(Device, FillWritesBytesAtCompletion) {
   Harness h;
-  h.submit(0, {Opcode::Fill, 0, 1, {makeDeviceAddr(0, 16), 32, 0xAB, 0, 0, 0}});
-  h.runUntilIdle();
-  std::vector<uint8_t> bytes(48);
+  h.submit(0, {Opcode::Fill, 0, 1, {makeDeviceAddr(0, 16), 3000, 0xAB, 0, 0, 0}});
+  h.runThrough(100);
+  ASSERT_TRUE(h.dev.dmaJobs()[0]);
+  const uint64_t finish = h.dev.dmaJobs()[0]->finish_cycle;
+  EXPECT_EQ(finish, 103u);  // ceil(3000 / 1000) cycles after dispatch at 100
+
+  std::vector<uint8_t> bytes(3016);
+  h.runThrough(finish - 1);
+  h.dev.memory().read(0, bytes);
+  EXPECT_EQ(bytes, std::vector<uint8_t>(3016, 0));
+  EXPECT_EQ(h.dev.regs().fence[0], 0u);
+
+  h.runThrough(finish);
   h.dev.memory().read(0, bytes);
   for (size_t i = 0; i < bytes.size(); ++i) EXPECT_EQ(bytes[i], i >= 16 ? 0xAB : 0) << i;
+  EXPECT_EQ(h.dev.regs().fence[0], 1u);
   const auto end = h.event(TraceComp::Dma, TraceKind::End, 1);
   ASSERT_TRUE(end);
-  EXPECT_EQ(end->name, "memset 32B");
-  EXPECT_EQ(end->cycle, 101u);
+  EXPECT_EQ(end->name, "memset 3000B");
+  EXPECT_EQ(end->cycle, finish);
 }
 
 TEST(Device, HashChangesWithState) {
