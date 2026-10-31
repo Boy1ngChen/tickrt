@@ -1,5 +1,6 @@
 #include <array>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -136,6 +137,13 @@ TEST(PagedMemory, PartialLastPage) {
   uint8_t x = 0;
   m.read(4999, {&x, 1});
   EXPECT_EQ(x, 3);
+}
+
+TEST(PagedMemory, RejectsSizeBeyondAddressSpace) {
+  // Offsets are 56 bits, so the largest memory is kOffsetMask + 1 bytes. Larger sizes used to
+  // overflow the page count and leave an empty page table behind a huge size().
+  EXPECT_THROW(PagedMemory(UINT64_MAX), std::invalid_argument);
+  EXPECT_THROW(PagedMemory(kOffsetMask + 2), std::invalid_argument);
 }
 
 TEST(PagedMemory, InBounds) {

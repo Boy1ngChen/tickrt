@@ -18,6 +18,7 @@ class PagedMemory {
  public:
   static constexpr uint32_t kPageSize = 4096;
 
+  // Throws std::invalid_argument when bytes exceeds the 56-bit address space (kOffsetMask + 1).
   explicit PagedMemory(uint64_t bytes = 0);
 
   uint64_t size() const { return size_; }
@@ -38,6 +39,8 @@ class PagedMemory {
 
  private:
   using Page = std::array<uint8_t, kPageSize>;
+
+  static uint64_t checkedPageCount(uint64_t bytes);
 
   // Returns a page that this memory owns exclusively, allocating or copying it if needed.
   Page& writablePage(size_t index);

@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <stdexcept>
+
+#include "sim/address.h"
 
 namespace tickrt {
 
@@ -12,10 +15,16 @@ constexpr std::array<uint8_t, PagedMemory::kPageSize> kZeroPage{};
 
 }  // namespace
 
-PagedMemory::PagedMemory(uint64_t bytes)
-    : size_(bytes), pages_(static_cast<size_t>((bytes + kPageSize - 1) / kPageSize)) {
-  assert(bytes <= UINT64_MAX - kPageSize);
+// Validates before anything is allocated, so a bad size can never leave a page table that is
+// smaller than size() (inBounds would then admit accesses past the end of pages_).
+uint64_t PagedMemory::checkedPageCount(uint64_t bytes) {
+  if (bytes > kOffsetMask + 1) {
+    throw std::invalid_argument("paged memory: size exceeds the 56-bit address space");
+  }
+  return bytes / kPageSize + (bytes % kPageSize != 0 ? 1 : 0);
 }
+
+PagedMemory::PagedMemory(uint64_t bytes) : size_(bytes), pages_(static_cast<size_t>(checkedPageCount(bytes))) {}
 
 PagedMemory::Page& PagedMemory::writablePage(size_t index) {
   std::shared_ptr<Page>& page = pages_[index];
