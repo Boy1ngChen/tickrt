@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.24)
+project(tickrt LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(TICKRT_BUILD_GUI "Build the Dear ImGui application" ON)
+if(APPLE)
+  set(TICKRT_ACCELERATE_DEFAULT ON)
+else()
+  set(TICKRT_ACCELERATE_DEFAULT OFF)
+endif()
+option(TICKRT_USE_ACCELERATE "Use Apple Accelerate (cblas_sgemm) for matmul" ${TICKRT_ACCELERATE_DEFAULT})
+if(TICKRT_USE_ACCELERATE AND NOT APPLE)
+  message(FATAL_ERROR "TICKRT_USE_ACCELERATE requires macOS")
+endif()
+
+# Sanitizers apply to every target, dependencies included, so ASan sees all allocations.
+add_compile_options($<$<CONFIG:Debug>:-fsanitize=address,undefined>
+                    $<$<CONFIG:Debug>:-fno-sanitize-recover=undefined>
+                    $<$<CONFIG:Debug>:-fno-omit-frame-pointer>)
+add_link_options($<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+
+include(cmake/Dependencies.cmake)
+
+# Warnings apply only to TickRT's own targets.
+function(tickrt_target_warnings target)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+endfunction()
+
+# Every .cpp in these modules belongs to the core library, so tasks add files without editing this file.
+file(GLOB_RECURSE TICKRT_CORE_SOURCES CONFIGURE_DEPENDS
+  ${PROJECT_SOURCE_DIR}/util/*.cpp
+  ${PROJECT_SOURCE_DIR}/sim/*.cpp
+  ${PROJECT_SOURCE_DIR}/hw/*.cpp
+  ${PROJECT_SOURCE_DIR}/runtime/*.cpp
+  ${PROJECT_SOURCE_DIR}/kernels/*.cpp
+  ${PROJECT_SOURCE_DIR}/trace/*.cpp
+  ${PROJECT_SOURCE_DIR}/script/*.cpp
+  ${PROJECT_SOURCE_DIR}/session/*.cpp)
+add_library(tickrt_core STATIC ${TICKRT_CORE_SOURCES})
+target_include_directories(tickrt_core PUBLIC ${PROJECT_SOURCE_DIR})
+tickrt_target_warnings(tickrt_core)
+if(TICKRT_USE_ACCELERATE)
+  target_compile_definitions(tickrt_core PUBLIC TICKRT_HAVE_ACCELERATE ACCELERATE_NEW_LAPACK)
+  target_link_libraries(tickrt_core PUBLIC "-framework Accelerate")
+endif()
+
+add_executable(tickrt_cli cli/main.cpp)
+target_link_libraries(tickrt_cli PRIVATE tickrt_core)
+tickrt_target_warnings(tickrt_cli)
+
+enable_testing()
+include(GoogleTest)
+
+file(GLOB TICKRT_TEST_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tests/*.cpp)
+add_executable(tickrt_tests ${TICKRT_TEST_SOURCES})
+target_link_libraries(tickrt_tests PRIVATE tickrt_core GTest::gtest_main nlohmann_json::nlohmann_json)
+tickrt_target_warnings(tickrt_tests)
+gtest_discover_tests(tickrt_tests PROPERTIES TIMEOUT 60)
