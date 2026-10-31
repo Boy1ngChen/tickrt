@@ -54,19 +54,23 @@ Worktrees are managed by Orca. The repo is registered as `tickrt`.
 Both review skills come from the private `Boy1ngChen/agent-skills` repository and are installed globally in `~/.claude/skills/`. Their review logs go to `docs/superpowers/reviews/`, which stays untracked.
 7. **Finish.** Push the branch, open a PR with `gh`, squash-merge it, delete the remote and local branch, and remove the worktree.
 
+## Explanations
+
+The user learns the codebase layer by layer from HTML artifacts written by a separate explainer session in the main checkout. Workers never write explanations. After the last PR of an architecture layer is merged, the coordinator gives the user a paste-ready explainer prompt for that layer.
+
 ## Parallel execution with Orca orchestration
 
 Use it when an approved plan has at least two independent tasks. Keep strictly sequential tasks, or tasks that touch the same files, in one worker.
 
 **Coordinator** (the session that owns the plan, running in the main checkout):
 
-1. Split the plan into waves of independent tasks. One worker per task or per small group of related tasks.
+1. Split the plan into waves of independent tasks. Give each worker one task, or one dependency chain of tasks (e.g. Task 7 → 8). Never group independent tasks in one worker just to balance load: each worker opens exactly one PR, and unrelated tasks would end up in one squash commit.
 2. `orca orchestration run-create --objective "<feature>: <plan path>"`.
 3. For each task: `orca orchestration worker-start --spec "<spec>" --task-title "<title>" --worktree new-top-level --name <type>-<short-name> --base-branch origin/main --agent claude`. The spec must be self-contained: the task text copied from the plan, the absolute spec and plan paths, the files the worker owns, what it must not touch, and the acceptance tests.
 4. Wait in the background: `orca orchestration check --wait --types "worker_done,escalation,question" --timeout-ms 900000`. A timeout is only a checkpoint; wait again.
 5. Answer questions with `orca orchestration reply --id <msg-id> --body "..."`; peek at progress with `orca orchestration worker-read --dispatch <id> --limit 15`. Escalate to the user only what needs their decision.
 6. On `worker_done`: check the PR, collect the worker's proposed CLAUDE.md changes, then `orca orchestration worker-release --dispatch <id>`.
-7. After the user has verified, squash-merge PRs in dependency order. After each merge, tell the workers still running: `orca orchestration send --type status ... "main moved: git fetch && git rebase origin/main"`.
+7. After the user has verified, squash-merge PRs in dependency order. Within a wave, merge bottom-up by architecture layer (sim/hw → kernels → runtime → trace → script → session → gui), so `main` reads layer by layer even though the work ran in parallel. After each merge, tell the workers still running: `orca orchestration send --type status ... "main moved: git fetch && git rebase origin/main"`.
 8. Land collected CLAUDE.md changes in a `docs(claude): ...` PR, then remove the merged worktrees with `orca worktree rm`.
 
 **Worker** (a session started by `worker-start`; Orca injects the reporting commands into its prompt):
@@ -74,7 +78,7 @@ Use it when an approved plan has at least two independent tasks. Keep strictly s
 - Work only inside your own worktree. Never edit the main checkout; you may read the spec and plan there by absolute path.
 - Do only your task. Follow TDD and run the full test suite before reporting.
 - Run `codex-diff-review` yourself with your task sections as the scope, and fix until no P0 or P1 remains. Put its summary and verification steps in your `worker_done` report.
-- Push your branch and open a PR, but never merge it; the coordinator does that.
+- Make one commit per task with the plan's commit message; review fixes follow as separate commits. Push your branch and open one PR for your task or chain, but never merge it; the coordinator and the user do that.
 - Ask the coordinator with `orchestration ask` instead of guessing whenever a decision is needed.
 - Do not edit `CLAUDE.md` unless your task is about it; put proposed changes in your `worker_done` summary instead.
 - When told that `main` moved, rebase onto `origin/main`, re-run the tests and push.
