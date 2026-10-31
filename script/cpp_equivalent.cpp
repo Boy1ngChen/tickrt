@@ -13,8 +13,10 @@ bool isHost(const Program& p, const std::string& name) {
   return it != p.symbols.end() && it->second.kind == Symbol::Kind::HostBuffer;
 }
 
+// simMemcpyKind has no host-to-host value; such a copy is written with simMemcpyDefault and the
+// runtime rejects the direction it infers.
 const char* copyKind(bool dst_host, bool src_host) {
-  if (src_host) return dst_host ? "simMemcpyHostToHost" : "simMemcpyHostToDevice";
+  if (src_host) return dst_host ? "simMemcpyDefault" : "simMemcpyHostToDevice";
   return dst_host ? "simMemcpyDeviceToHost" : "simMemcpyDeviceToDevice";
 }
 

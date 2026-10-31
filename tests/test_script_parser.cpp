@@ -314,3 +314,9 @@ TEST(ScriptParser, EmptySource) {
   EXPECT_TRUE(p.instructions.empty());
   EXPECT_TRUE(p.symbols.empty());
 }
+
+TEST(ScriptParser, HostToHostCopyUsesDefaultKind) {
+  // simMemcpyKind has no host-to-host value; the runtime infers and rejects the direction.
+  const Program p = parseOk("host a, 16\nhost b, 16\ncopy b <- a");
+  EXPECT_EQ(cppEquivalent(p, p.instructions[2]), "simMemcpyAsync(b, a, 16, simMemcpyDefault, nullptr);");
+}
