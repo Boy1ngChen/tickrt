@@ -7,6 +7,7 @@
 #include "hw/packet.h"
 #include "sim/address.h"
 #include "sim/device.h"
+#include "sim/machine.h"
 #include "sim/paged_memory.h"
 
 namespace tickrt {
@@ -32,6 +33,17 @@ inline uint32_t submitLaunch(PagedMemory& host, const HostLayout& L, Device& d, 
   }
   return submitPacket(host, L, d, queue,
                       {Opcode::Launch, 0, task_id, {kernel_id, makeHostAddr(block), args.size(), grid_blocks, 0, 0}});
+}
+
+// The same helpers for device `device` of a Machine.
+inline uint32_t submitPacket(Machine& m, int device, uint32_t queue, CommandPacket p) {
+  return submitPacket(m.hostMemory(), m.layout(), m.devices()[static_cast<size_t>(device)], queue, p);
+}
+
+inline uint32_t submitLaunch(Machine& m, int device, uint32_t queue, uint64_t task_id, uint32_t kernel_id,
+                             std::span<const uint64_t> args, uint32_t grid_blocks) {
+  return submitLaunch(m.hostMemory(), m.layout(), m.devices()[static_cast<size_t>(device)], queue, task_id, kernel_id,
+                      args, grid_blocks);
 }
 
 }  // namespace tickrt
