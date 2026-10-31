@@ -27,3 +27,17 @@ TEST(Fnv1a, AddHashesObjectBytes) {
   b.addBytes(&v, sizeof v);
   EXPECT_EQ(a.value(), b.value());
 }
+
+namespace {
+struct FloatBox {
+  float value;
+};
+}  // namespace
+
+TEST(Fnv1a, AddAcceptsTriviallyCopyableAggregates) {
+  const FloatBox box{1.5f};
+  tickrt::Fnv1a a, b;
+  a.add(box);
+  b.addBytes(&box, sizeof box);
+  EXPECT_EQ(a.value(), b.value());
+}

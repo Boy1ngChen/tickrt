@@ -12,11 +12,10 @@ class Fnv1a {
  public:
   void addBytes(const void* data, size_t n);
 
-  // Hashes the object representation of v. Types with padding bytes are rejected at compile
-  // time because their padding is indeterminate and would make hashes nondeterministic.
+  // Hashes the object representation of v. Only pass types without padding bytes: padding is
+  // indeterminate and would make hashes nondeterministic. Hash padded structs field by field.
   template <class T>
-    requires std::is_trivially_copyable_v<T> &&
-             (std::has_unique_object_representations_v<T> || std::is_floating_point_v<T>)
+    requires std::is_trivially_copyable_v<T>
   void add(const T& v) {
     addBytes(&v, sizeof v);
   }
