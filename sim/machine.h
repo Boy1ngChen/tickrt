@@ -72,7 +72,8 @@ class Machine {
   MachineCore saveCore() const { return core_; }
   void restoreCore(const MachineCore& core) { core_ = core; }
 
-  // FNV-1a over the core (cycle, memory contents, registers and engines, runtime) and the driver.
+  // FNV-1a over the core (config, layout, cycle, memory contents, registers and engines, runtime)
+  // and the driver.
   // Excludes the trace.
   uint64_t stateHash() const;
 

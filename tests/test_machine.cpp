@@ -174,6 +174,19 @@ TEST(Machine, StateHashCoversMemoryAndDriver) {
   EXPECT_EQ(a.stateHash(), d.stateHash());
 }
 
+TEST(Machine, StateHashCoversConfig) {
+  Machine base;
+  MachineConfig decode;
+  decode.device.cp_decode_cycles = 101;
+  EXPECT_NE(Machine(decode).stateHash(), base.stateHash());
+  MachineConfig ring;
+  ring.ring_capacity = 32;
+  EXPECT_NE(Machine(ring).stateHash(), base.stateHash());
+  MachineConfig args;
+  args.max_kernel_args = 30;  // changes the argument block size and so the layout
+  EXPECT_NE(Machine(args).stateHash(), base.stateHash());
+}
+
 TEST(Machine, IrqServicedNextCycle) {
   Machine m;
   submitPacket(m, 0, 0, copy(1, makeDeviceAddr(0, 0), heapAddr(m, 0), 256));

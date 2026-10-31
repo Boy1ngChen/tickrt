@@ -82,6 +82,20 @@ bool Machine::runUntilCondition(const std::function<bool(const Machine&)>& done)
 
 uint64_t Machine::stateHash() const {
   Fnv1a h;
+  // The device part of the config is hashed by each device.
+  const MachineConfig& c = core_.config;
+  h.add(c.num_devices);
+  h.add(c.host_memory_bytes);
+  h.add(c.ring_capacity);
+  h.add(c.max_kernel_args);
+  const HostLayout& L = core_.layout;
+  h.add(L.num_queues);
+  h.add(L.ring_capacity);
+  h.add(L.arg_block_bytes);
+  h.add(L.rings_begin);
+  h.add(L.args_begin);
+  h.add(L.heap_begin);
+  h.add(L.heap_end);
   h.add(core_.cycle);
   core_.host_mem.hashInto(h);
   h.add(static_cast<uint64_t>(core_.devices.size()));

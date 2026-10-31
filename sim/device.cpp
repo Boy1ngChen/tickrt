@@ -116,6 +116,23 @@ void hashJob(Fnv1a& h, const std::optional<EngineJob>& job) {
   }
 }
 
+void hashConfig(Fnv1a& h, const DeviceConfig& c) {
+  h.add(c.clock_ghz);
+  h.add(c.num_sms);
+  h.add(c.flops_per_cycle);
+  h.add(c.mem_bytes_per_cycle);
+  h.add(c.kernel_overhead_cycles);
+  h.add(c.pcie_bytes_per_cycle);
+  h.add(c.pcie_latency_cycles);
+  h.add(c.host_launch_cycles);
+  h.add(c.host_api_cycles);
+  h.add(c.device_memory_bytes);
+  h.add(c.num_hw_queues);
+  h.add(c.num_copy_engines);
+  h.add(c.cp_decode_cycles);
+  h.add(c.num_semaphores);
+}
+
 }  // namespace
 
 Device::Device(int id, const DeviceConfig& c)
@@ -379,6 +396,7 @@ void Device::writeBytes(TickContext& ctx, uint64_t addr, std::span<const uint8_t
 
 void Device::hashInto(Fnv1a& h) const {
   h.add(id_);
+  hashConfig(h, config_);
   regs_.hashInto(h);
   memory_.hashInto(h);
   h.add(static_cast<uint64_t>(queues_.size()));
