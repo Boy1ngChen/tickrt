@@ -1,0 +1,37 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+
+#include "hw/layout.h"
+#include "hw/packet.h"
+#include "sim/address.h"
+#include "sim/device.h"
+#include "sim/paged_memory.h"
+
+namespace tickrt {
+
+// Writes p into the next ring slot of `queue` on device d and rings the doorbell, bypassing the
+// runtime. Sets p.queue_seq = doorbell[queue] + 1 and returns that seq.
+inline uint32_t submitPacket(PagedMemory& host, const HostLayout& L, Device& d, uint32_t queue, CommandPacket p) {
+  uint64_t& doorbell = d.regs().doorbell[queue];
+  p.queue_seq = static_cast<uint32_t>(doorbell + 1);
+  writePacket(host, L.ringOffset(d.id(), queue, doorbell), p);
+  ++doorbell;
+  return p.queue_seq;
+}
+
+// Submits a Launch packet: writes `args` into the argument block of the packet's slot, then submits
+// {kernel_id, tagged host address of the block, args.size(), grid_blocks}. Returns the queue_seq.
+inline uint32_t submitLaunch(PagedMemory& host, const HostLayout& L, Device& d, uint32_t queue, uint64_t task_id,
+                             uint32_t kernel_id, std::span<const uint64_t> args, uint32_t grid_blocks) {
+  const uint64_t seq = d.regs().doorbell[queue] + 1;
+  const uint64_t block = L.argBlockOffset(d.id(), queue, seq);
+  for (size_t i = 0; i < args.size(); ++i) {
+    host.write(block + 8 * i, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&args[i]), 8));
+  }
+  return submitPacket(host, L, d, queue,
+                      {Opcode::Launch, 0, task_id, {kernel_id, makeHostAddr(block), args.size(), grid_blocks, 0, 0}});
+}
+
+}  // namespace tickrt
