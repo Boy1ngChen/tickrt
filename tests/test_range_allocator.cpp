@@ -1,3 +1,8 @@
+// Proves RangeAllocator (runtime/ layer, runtime/range_allocator.h): first-fit placement with
+// alignment, merging of free neighbors on release, exhaustion and double free, ranges that do not
+// start at 0, the empty default allocator, and that the hash covers every block.
+// Run only these tests: ./build/tickrt_tests --gtest_filter='RangeAllocator.*'
+
 #include <gtest/gtest.h>
 
 #include <cstdint>

@@ -1,3 +1,11 @@
+// Proves events and the legacy default stream (runtime/ layer, runtime/runtime.h): record and
+// wait order work across streams on the device, query and synchronize, exact elapsed times,
+// semaphore slots (exhaustion, moving to a fresh slot, no reuse while a packet is pending), the
+// implicit waits of the default stream, and that a batch that must retry changes nothing. The
+// tests call Runtime methods directly, not the C API, and run the Machine themselves or with
+// finish() (tests/support/finish.h).
+// Run only these tests: ./build/tickrt_tests --gtest_filter='RuntimeEvents.*'
+
 #include <gtest/gtest.h>
 
 #include <cstdint>

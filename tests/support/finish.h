@@ -8,6 +8,30 @@
 #include "sim/host_driver.h"
 #include "sim/machine.h"
 
+// =============================================================================
+// tests/support/finish.h: run one Runtime call to the end inside a test
+// =============================================================================
+//
+//   test body (tests/test_runtime_*.cpp)
+//      │ finish(m, [&](HostContext& c) { return m.runtime().malloc(c, ...); })
+//   ┌──▼────────────────────────────────────────────────────────┐
+//   │ finish()  ◄── you are here                                │
+//   │  call op -> HostOp; retry? run until the wait, call again │
+//   │  then run the cost, then run until the wait is met        │
+//   └──┬──────────────────────────────────────────────▲─────────┘
+//      │ one Runtime method                           │ HostOp
+//   ┌──▼──────────────────────────────────────────────┴─────────┐
+//   │ runtime/ Runtime ──► hw/ rings, registers ──► sim/ Device │
+//   │ (all owned by the test's Machine m)                       │
+//   └───────────────────────────────────────────────────────────┘
+//
+// What it is for: tests of the Runtime class call its methods directly, without
+// the C API and without a current machine. finish() is the same loop as
+// runDirect (runtime/current_machine.h) with two differences: it records no
+// HostApi trace event, so a test sees only the runtime's own events, and the
+// test passes its own Machine.
+// =============================================================================
+
 namespace tickrt {
 
 // Runs one runtime call to completion the way a host driver would: re-issues it while it returns
