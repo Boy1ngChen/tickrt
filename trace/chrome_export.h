@@ -13,11 +13,11 @@
 //  └──────────────────────────────────┬───────────────────────────────────┘
 //                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
 //  ┌──────────────────────────────────▼───────────────────────────────────┐
-//  │ runtime/   streams, events, allocator (planned; today it only        ├──(A)─────┐
-//  │            services interrupts)                                      │          │
+//  │ runtime/   CUDA-like C API + Runtime: streams, events, allocator,    ├──(A)─────┐
+//  │            atomic submit, interrupt service                          │          │
 //  └──────┬──────────────────────────────────────────────────────▲────────┘          │
 //         │ (1) write a command packet into the stream's ring    │ (6) the host      │
-//         │ (2) write the doorbell register        (planned)     │ services the      │
+//         │ (2) write the doorbell register                      │ services the      │
 //         │                                                      │ interrupt         │
 //  ┌──────▼──────────────────────────────────────────────────────┴────────┐          │
 //  │ hw/   rings in host memory, registers (pure data, records nothing)   │          │
@@ -34,11 +34,11 @@
 //  │ trace/   chrome_export.h ◄── you are here                                                │
 //  │                                                                                          │
 //  │  who records what (comp = which part, lane = which queue or engine):                     │
-//  │   (A) runtime/  HostIrq           an interrupt was serviced                              │
-//  │                 HostApi           one public API call                (planned)           │
-//  │                 Ring              a packet was written into a ring   (planned)           │
-//  │                 Mmio              the doorbell was written           (planned)           │
-//  │                 Alloc             memory was allocated or freed      (planned)           │
+//  │   (A) runtime/  HostApi           one public API call (Complete, lasts its cost)         │
+//  │                 HostIrq           an interrupt was serviced                              │
+//  │                 Ring              a packet was written into a ring                       │
+//  │                 Mmio              the doorbell was written                               │
+//  │                 Alloc             device or pinned memory allocated or freed             │
 //  │   (B) sim/      CommandProcessor  a command is fetched and decoded   (Begin .. End)      │
 //  │                 Compute, Dma      an engine is busy with a job       (Begin .. End)      │
 //  │                 Regs              fence write, semaphore write, device fault             │
