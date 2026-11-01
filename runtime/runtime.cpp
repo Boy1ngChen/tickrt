@@ -1,6 +1,7 @@
 #include "runtime/runtime.h"
 
 #include <cstdio>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -59,6 +60,9 @@ Runtime::Runtime(const MachineConfig& c, const HostLayout& L)
     DeviceState& ds = devices_[static_cast<size_t>(d)];
     ds.memory = RangeAllocator(0, c.device.device_memory_bytes);
     ds.wptr.assign(c.device.num_hw_queues, 0);
+    ds.queue_submitted.assign(c.device.num_hw_queues, 0);
+    ds.legacy_waited.assign(c.device.num_hw_queues, 0);
+    ds.slots.resize(c.device.num_semaphores);
     streams_.push_back({.id = d, .device = d, .queue = 0, .legacy_default = true, .alive = true});
   }
 }
@@ -191,6 +195,27 @@ uint64_t Runtime::wptr(int device, uint32_t queue) const {
   if (!validDevice(device)) return 0;
   const DeviceState& ds = devices_[static_cast<size_t>(device)];
   return queue < ds.wptr.size() ? ds.wptr[queue] : 0;
+}
+
+uint64_t Runtime::queueSubmitted(int device, uint32_t queue) const {
+  if (!validDevice(device)) return 0;
+  const DeviceState& ds = devices_[static_cast<size_t>(device)];
+  return queue < ds.queue_submitted.size() ? ds.queue_submitted[queue] : 0;
+}
+
+uint64_t Runtime::legacyWaited(int device, uint32_t queue) const {
+  if (!validDevice(device)) return 0;
+  const DeviceState& ds = devices_[static_cast<size_t>(device)];
+  return queue < ds.legacy_waited.size() ? ds.legacy_waited[queue] : 0;
+}
+
+uint64_t Runtime::legacyBarrier(int device) const {
+  return validDevice(device) ? devices_[static_cast<size_t>(device)].legacy_barrier : 0;
+}
+
+const std::vector<SemSlot>& Runtime::semSlots(int device) const {
+  static const std::vector<SemSlot> kNone;
+  return validDevice(device) ? devices_[static_cast<size_t>(device)].slots : kNone;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -353,6 +378,153 @@ HostOp Runtime::launch(HostContext& ctx, uint32_t kernel, uint32_t grid_blocks, 
 }
 
 // ---------------------------------------------------------------------------------------------
+// Events
+
+bool Runtime::validEvent(int e) const {
+  return e >= 1 && static_cast<size_t>(e) <= events_.size() && eventAt(e).alive;
+}
+
+int Runtime::eventDevice(int e) const { return validEvent(e) ? eventAt(e).device : current_device_; }
+
+bool Runtime::refCompleted(const HostContext& ctx, const SemRef& r) const {
+  const DeviceRegs& regs = ctx.devices[static_cast<size_t>(r.device)].regs();
+  return regs.fence[r.queue] >= r.queue_seq;
+}
+
+std::optional<uint32_t> Runtime::findFreeSlot(const HostContext& ctx, int device) const {
+  const auto& slots = devices_[static_cast<size_t>(device)].slots;
+  for (uint32_t i = 0; i < slots.size(); ++i) {
+    if (slots[i].owner_event != 0) continue;
+    bool pending = false;
+    for (const SemRef& r : slots[i].refs) pending = pending || !refCompleted(ctx, r);
+    if (!pending) return i;
+  }
+  return std::nullopt;
+}
+
+void Runtime::pruneSlot(const HostContext& ctx, int device, uint32_t sem) {
+  auto& refs = devices_[static_cast<size_t>(device)].slots[sem].refs;
+  std::erase_if(refs, [&](const SemRef& r) { return refCompleted(ctx, r); });
+}
+
+HostOp Runtime::eventCreate(HostContext& ctx, int* out) {
+  const int d = current_device_;
+  if (const simError_t e = deviceError(ctx, d); e != simSuccess) return fail(ctx, e);
+  if (out == nullptr) return fail(ctx, simErrorInvalidValue);
+  const auto sem = findFreeSlot(ctx, d);
+  if (!sem) return fail(ctx, simErrorMemoryAllocation);
+  const int id = static_cast<int>(events_.size()) + 1;
+  pruneSlot(ctx, d, *sem);
+  devices_[static_cast<size_t>(d)].slots[*sem].owner_event = id;
+  events_.push_back({.id = id, .device = d, .sem = *sem});
+  *out = id;
+  return {.error = simSuccess, .cost_cycles = ctx.config.device.host_api_cycles};
+}
+
+HostOp Runtime::eventDestroy(HostContext& ctx, int event) {
+  if (const simError_t e = deviceError(ctx, eventDevice(event)); e != simSuccess) return fail(ctx, e);
+  if (!validEvent(event)) return fail(ctx, simErrorInvalidResourceHandle);
+  EventRec& ev = eventAt(event);
+  ev.alive = false;
+  // The slot returns to the pool once its pending Signals and Waits have completed.
+  SemSlot& slot = devices_[static_cast<size_t>(ev.device)].slots[ev.sem];
+  if (slot.owner_event == event) slot.owner_event = 0;
+  return {.error = simSuccess, .cost_cycles = ctx.config.device.host_api_cycles};
+}
+
+HostOp Runtime::eventRecord(HostContext& ctx, int event, int stream) {
+  if (const simError_t e = deviceError(ctx, streamDevice(stream)); e != simSuccess) return fail(ctx, e);
+  if (!validStream(stream) || !validEvent(event)) return fail(ctx, simErrorInvalidResourceHandle);
+  EventRec& ev = eventAt(event);
+  const StreamRec& s = streams_[static_cast<size_t>(stream)];
+  if (ev.device != s.device) return fail(ctx, simErrorInvalidResourceHandle);
+  const int d = s.device;
+  const uint32_t queue = s.queue;
+
+  // Signal assigns the semaphore, so all pending Signals of a slot must stay on one queue: a
+  // record on another queue while the latest one is pending moves the event to a fresh slot.
+  uint32_t sem = ev.sem;
+  const bool pending = ev.recorded && !refCompleted(ctx, {d, ev.record_queue, ev.record_seq});
+  const bool move = pending && ev.record_queue != queue;
+  if (move) {
+    const auto fresh = findFreeSlot(ctx, d);
+    if (!fresh) return fail(ctx, simErrorMemoryAllocation);
+    sem = *fresh;
+  }
+  const uint64_t value = devices_[static_cast<size_t>(d)].slots[sem].issued + 1;
+  Submitted r = submit(ctx, stream,
+                       {{Opcode::Signal, {sem, value, 0, 0, 0, 0}, "record event " + std::to_string(event), {}}});
+  if (!r.ok) return r.retry;
+
+  auto& slots = devices_[static_cast<size_t>(d)].slots;
+  if (move) {
+    slots[ev.sem].owner_event = 0;
+    pruneSlot(ctx, d, sem);
+    slots[sem].owner_event = event;
+    ev.sem = sem;
+  }
+  slots[sem].issued = value;
+  slots[sem].refs.push_back({d, queue, r.last_seq});
+  ev.value = value;
+  ev.recorded = true;
+  ev.record_queue = queue;
+  ev.record_seq = r.last_seq;
+  return {.error = simSuccess, .cost_cycles = ctx.config.device.host_api_cycles};
+}
+
+HostOp Runtime::streamWaitEvent(HostContext& ctx, int stream, int event) {
+  if (const simError_t e = deviceError(ctx, streamDevice(stream)); e != simSuccess) return fail(ctx, e);
+  if (!validStream(stream) || !validEvent(event)) return fail(ctx, simErrorInvalidResourceHandle);
+  const EventRec& ev = eventAt(event);
+  const StreamRec& s = streams_[static_cast<size_t>(stream)];
+  if (ev.device != s.device) return fail(ctx, simErrorInvalidResourceHandle);
+  const HostOp ok{.error = simSuccess, .cost_cycles = ctx.config.device.host_api_cycles};
+  if (!ev.recorded) return ok;  // CUDA: waiting on a never-recorded event does nothing
+  const int d = s.device;
+  const uint32_t queue = s.queue, sem = ev.sem;
+  Submitted r = submit(ctx, stream,
+                       {{Opcode::Wait,
+                         {static_cast<uint64_t>(WaitKind::Semaphore), sem, ev.value, 0, 0, 0},
+                         "wait event " + std::to_string(event),
+                         {}}});
+  if (!r.ok) return r.retry;
+  devices_[static_cast<size_t>(d)].slots[sem].refs.push_back({d, queue, r.last_seq});
+  return ok;
+}
+
+HostOp Runtime::eventSynchronize(HostContext& ctx, int event) {
+  if (const simError_t e = deviceError(ctx, eventDevice(event)); e != simSuccess) return fail(ctx, e);
+  if (!validEvent(event)) return fail(ctx, simErrorInvalidResourceHandle);
+  const EventRec& ev = eventAt(event);
+  HostOp op{.error = simSuccess, .cost_cycles = ctx.config.device.host_api_cycles};
+  if (ev.recorded) op.wait.sems.push_back({ev.device, ev.sem, ev.value});
+  return op;
+}
+
+simError_t Runtime::eventQuery(const HostContext& ctx, int event) const {
+  if (const simError_t e = deviceError(ctx, eventDevice(event)); e != simSuccess) return e;
+  if (!validEvent(event)) return simErrorInvalidResourceHandle;
+  const EventRec& ev = eventAt(event);
+  if (!ev.recorded) return simSuccess;
+  return ctx.devices[static_cast<size_t>(ev.device)].regs().semaphore[ev.sem] >= ev.value ? simSuccess
+                                                                                         : simErrorNotReady;
+}
+
+simError_t Runtime::eventElapsedMs(const HostContext& ctx, int start, int end, float* ms) const {
+  if (const simError_t e = deviceError(ctx, eventDevice(start)); e != simSuccess) return e;
+  if (ms == nullptr) return simErrorInvalidValue;
+  if (!validEvent(start) || !validEvent(end)) return simErrorInvalidResourceHandle;
+  const EventRec& a = eventAt(start);
+  const EventRec& b = eventAt(end);
+  if (!a.recorded || !b.recorded || a.device != b.device) return simErrorInvalidResourceHandle;
+  const DeviceRegs& regs = ctx.devices[static_cast<size_t>(a.device)].regs();
+  if (regs.semaphore[a.sem] < a.value || regs.semaphore[b.sem] < b.value) return simErrorNotReady;
+  const double cycles = static_cast<double>(regs.sem_timestamp[b.sem]) - static_cast<double>(regs.sem_timestamp[a.sem]);
+  *ms = static_cast<float>(cycles / (ctx.config.device.clock_ghz * 1e6));
+  return simSuccess;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Synchronization
 
 HostOp Runtime::streamSynchronize(HostContext& ctx, int stream) {
@@ -392,6 +564,27 @@ Runtime::Submitted Runtime::submit(HostContext& ctx, int stream, std::vector<Com
   const uint32_t q = s.queue;
   DeviceState& ds = devices_[static_cast<size_t>(dev)];
   DeviceRegs& regs = ctx.devices[static_cast<size_t>(dev)].regs();
+  const auto nq = static_cast<uint32_t>(ds.wptr.size());
+
+  // Legacy default stream semantics. The default stream waits for the work created streams
+  // submitted to the other queues; a created stream on another queue than 0 waits for the default
+  // stream's last command. Waits that are already met are left out.
+  std::vector<Command> waits;
+  auto fenceWait = [](uint32_t queue, uint64_t seq) {
+    return Command{Opcode::Wait, {static_cast<uint64_t>(WaitKind::QueueFence), queue, seq, 0, 0, 0}, "implicit wait", {}};
+  };
+  if (s.legacy_default) {
+    for (uint32_t other = 0; other < nq; ++other) {
+      if (other == q) continue;
+      const uint64_t submitted = ds.queue_submitted[other];
+      if (submitted > ds.legacy_waited[other] && regs.fence[other] < submitted) {
+        waits.push_back(fenceWait(other, submitted));
+      }
+    }
+  } else if (q != 0 && ds.legacy_barrier > s.synced_barrier && regs.fence[0] < ds.legacy_barrier) {
+    waits.push_back(fenceWait(0, ds.legacy_barrier));
+  }
+  batch.insert(batch.begin(), std::make_move_iterator(waits.begin()), std::make_move_iterator(waits.end()));
 
   // Atomic: either the whole batch fits into the ring or nothing changes.
   const uint64_t used = ds.wptr[q] - regs.rptr[q];
@@ -438,7 +631,18 @@ Runtime::Submitted Runtime::submit(HostContext& ctx, int stream, std::vector<Com
                  .kind = TraceKind::Instant,
                  .stream_id = stream,
                  .name = "doorbell"});
+
+  // Commit the stream state only now that the batch is in the ring.
   s.last_seq = seq;
+  if (s.legacy_default) {
+    for (uint32_t other = 0; other < nq; ++other) {
+      if (other != q) ds.legacy_waited[other] = ds.queue_submitted[other];
+    }
+    ds.legacy_barrier = seq;
+  } else {
+    ds.queue_submitted[q] = seq;
+    if (q != 0) s.synced_barrier = ds.legacy_barrier;
+  }
   return {.ok = true, .last_seq = seq};
 }
 
@@ -456,6 +660,20 @@ void Runtime::hashInto(Fnv1a& h) const {
     for (const auto& [addr, rec] : ds.allocs) hashAlloc(h, rec);
     hashU64s(h, ds.wptr);
     h.add(ds.streams_created);
+    hashU64s(h, ds.queue_submitted);
+    hashU64s(h, ds.legacy_waited);
+    h.add(ds.legacy_barrier);
+    h.add(static_cast<uint64_t>(ds.slots.size()));
+    for (const SemSlot& slot : ds.slots) {
+      h.add(slot.owner_event);
+      h.add(slot.issued);
+      h.add(static_cast<uint64_t>(slot.refs.size()));
+      for (const SemRef& r : slot.refs) {
+        h.add(r.device);
+        h.add(r.queue);
+        h.add(r.queue_seq);
+      }
+    }
   }
   host_heap_.hashInto(h);
   h.add(static_cast<uint64_t>(host_allocs_.size()));
@@ -480,6 +698,17 @@ void Runtime::hashInto(Fnv1a& h) const {
     h.add(t.opcode);
     h.addString(t.name);
     h.add(t.submit_cycle);
+  }
+  h.add(static_cast<uint64_t>(events_.size()));
+  for (const EventRec& e : events_) {
+    h.add(e.id);
+    h.add(e.device);
+    h.add(e.sem);
+    h.add(e.value);
+    h.add(e.recorded);
+    h.add(e.alive);
+    h.add(e.record_queue);
+    h.add(e.record_seq);
   }
   h.add(next_task_id_);
 }

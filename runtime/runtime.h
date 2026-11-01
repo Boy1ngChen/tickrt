@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,33 @@ struct TaskRec {
   Opcode opcode;
   std::string name;
   uint64_t submit_cycle;
+};
+
+// A submitted Signal or Wait packet that names a semaphore slot.
+struct SemRef {
+  int device;
+  uint32_t queue;
+  uint32_t queue_seq;
+};
+
+// One semaphore of a device as the runtime hands it to events. A slot is free when it has no
+// owner and every ref has completed. Slots are never reset: values only grow.
+struct SemSlot {
+  int owner_event = 0;  // 0 = none
+  uint64_t issued = 0;  // the last value handed out to a record
+  std::vector<SemRef> refs;
+};
+
+// An event. Ids start at 1. value, record_queue and record_seq describe the latest record.
+struct EventRec {
+  int id;
+  int device;
+  uint32_t sem;
+  uint64_t value = 0;
+  bool recorded = false;
+  bool alive = true;
+  uint32_t record_queue = 0;
+  uint32_t record_seq = 0;
 };
 
 // A live allocation. addr is a tagged address; bytes is the requested size.
@@ -90,6 +118,18 @@ class Runtime {
   HostOp memsetAsync(HostContext& ctx, uint64_t dst, uint8_t value, uint64_t bytes, int stream);
   HostOp launch(HostContext& ctx, uint32_t kernel, uint32_t grid_blocks, std::span<const uint64_t> args, int stream);
 
+  // Events (CUDA semantics: a record overwrites the captured state; waits and queries use the
+  // latest record at call time). Events belong to the current device at creation.
+  HostOp eventCreate(HostContext& ctx, int* out);
+  HostOp eventDestroy(HostContext& ctx, int event);
+  HostOp eventRecord(HostContext& ctx, int event, int stream);
+  HostOp streamWaitEvent(HostContext& ctx, int stream, int event);
+  HostOp eventSynchronize(HostContext& ctx, int event);
+  simError_t eventQuery(const HostContext& ctx, int event) const;
+  // simErrorInvalidResourceHandle unless both events were recorded; simErrorNotReady unless both
+  // latest records completed.
+  simError_t eventElapsedMs(const HostContext& ctx, int start, int end, float* ms) const;
+
   // Synchronization.
   HostOp streamSynchronize(HostContext& ctx, int stream);
   HostOp deviceSynchronize(HostContext& ctx);  // the current device
@@ -108,6 +148,8 @@ class Runtime {
 
   const std::vector<StreamRec>& streams() const { return streams_; }
   const std::vector<TaskRec>& tasks() const { return tasks_; }
+  const std::vector<EventRec>& events() const { return events_; }  // events()[id - 1]
+  const std::vector<SemSlot>& semSlots(int device) const;
   // Live allocations by address; device = -1 for pinned host memory.
   std::vector<AllocRec> allocations(int device) const;
   // The allocator blocks of a device's memory (offsets), or of the pinned heap for device = -1.
@@ -115,6 +157,12 @@ class Runtime {
   int defaultStream(int device) const { return device; }
   // The runtime's write index of a hardware queue (packets ever written), 0 for unknown queues.
   uint64_t wptr(int device, uint32_t queue) const;
+  // Legacy default stream bookkeeping (see submit): the last seq a created stream submitted to a
+  // queue, the highest seq of a queue the default stream already waits on, and the seq of the
+  // default stream's last command on queue 0.
+  uint64_t queueSubmitted(int device, uint32_t queue) const;
+  uint64_t legacyWaited(int device, uint32_t queue) const;
+  uint64_t legacyBarrier(int device) const;
 
   void hashInto(Fnv1a& h) const;
 
@@ -125,6 +173,9 @@ class Runtime {
     std::map<uint64_t, AllocRec> allocs;  // by tagged address
     std::vector<uint64_t> wptr;           // per hardware queue
     uint32_t streams_created = 0;         // for the round-robin queue assignment
+    std::vector<uint64_t> queue_submitted, legacy_waited;  // per hardware queue
+    uint64_t legacy_barrier = 0;
+    std::vector<SemSlot> slots;  // one per semaphore
   };
 
   // A command before submission. Launch carries its argument words; submit writes them into the
@@ -145,6 +196,15 @@ class Runtime {
 
   bool validDevice(int d) const { return d >= 0 && static_cast<size_t>(d) < devices_.size(); }
   bool validStream(int s) const;
+  bool validEvent(int e) const;
+  int eventDevice(int e) const;  // the event's device, or the current device for an invalid handle
+  EventRec& eventAt(int e) { return events_[static_cast<size_t>(e - 1)]; }
+  const EventRec& eventAt(int e) const { return events_[static_cast<size_t>(e - 1)]; }
+  // The lowest free slot of a device, or nullopt.
+  std::optional<uint32_t> findFreeSlot(const HostContext& ctx, int device) const;
+  // Drops the completed refs of a slot.
+  void pruneSlot(const HostContext& ctx, int device, uint32_t sem);
+  bool refCompleted(const HostContext& ctx, const SemRef& r) const;
   // The device a stream call reports errors for: the stream's device, or the current device when
   // the stream handle is invalid.
   int streamDevice(int s) const;
@@ -156,7 +216,8 @@ class Runtime {
   void traceAlloc(HostContext& ctx, int device, std::string name) const;
 
   // Writes the batch atomically into the stream's ring, rings the doorbell once and records the
-  // tasks; or, when the ring lacks space, changes nothing and returns a retry.
+  // tasks; or, when the ring lacks space, changes nothing and returns a retry. Prepends the
+  // implicit waits of the legacy default stream semantics.
   Submitted submit(HostContext& ctx, int stream, std::vector<Command> batch);
 
   std::vector<simError_t> sticky_;  // one per device
@@ -166,6 +227,7 @@ class Runtime {
   std::map<uint64_t, AllocRec> host_allocs_;  // by tagged address
   std::vector<StreamRec> streams_;
   std::vector<TaskRec> tasks_;
+  std::vector<EventRec> events_;
   uint64_t next_task_id_ = 1;
 };
 
