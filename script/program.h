@@ -63,10 +63,8 @@
 // What each layer does:
 //   host program  Says what to compute: allocate, copy, launch, wait. Either a C++
 //                 program or a script run by the script driver.
-//   runtime/      Turns each call into command packets and keeps the bookkeeping
-//                 (streams, events, allocations). It reaches the device only
-//                 through hw/. The C API (runtime/sim_runtime.h) is what a
-//                 C++ program or the script driver calls.
+//   runtime/      The C API (sim_runtime.h) plus its bookkeeping: streams, events,
+//                 allocations. Device work becomes packets, sent only through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
