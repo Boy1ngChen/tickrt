@@ -266,7 +266,11 @@ HostOp Runtime::mallocHost(HostContext& ctx, uint64_t bytes, uint64_t* out, std:
 }
 
 HostOp Runtime::freeHost(HostContext& ctx, uint64_t addr) {
-  if (const simError_t e = deviceError(ctx, current_device_); e != simSuccess) return fail(ctx, e);
+  // freeHost synchronizes every device, so a fault on any of them is its error (a Halted device
+  // never completes its work, and retrying would never end).
+  for (int d = 0; d < deviceCount(); ++d) {
+    if (const simError_t e = deviceError(ctx, d); e != simSuccess) return fail(ctx, e);
+  }
   const auto it = host_allocs_.find(addr);
   if (!isHostAddr(addr) || it == host_allocs_.end()) return fail(ctx, simErrorInvalidValue);
   // Any device may still be copying from or to pinned memory.

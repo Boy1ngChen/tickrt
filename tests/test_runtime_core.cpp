@@ -428,6 +428,28 @@ TEST(RuntimeCore, DeviceErrorSeenBeforeInterrupt) {
   EXPECT_EQ(rt.deviceError(m.hostContext(), 5), simErrorInvalidDevice);
 }
 
+TEST(RuntimeCore, FreeHostReportsFaultOnAnyDevice) {
+  MachineConfig cfg;
+  cfg.num_devices = 2;
+  Machine m(cfg);
+  Runtime& rt = m.runtime();
+  const uint64_t h = mallocHostOk(m, 4096);
+  ASSERT_EQ(rt.setDevice(1), simSuccess);
+  const uint64_t x = mallocOk(m, 4096);
+  const int s = streamOk(m);  // device 1, queue 1
+  // A faulting launch followed by more work leaves device 1 Halted with incomplete tasks.
+  const std::vector<uint64_t> args = {makeDeviceAddr(1, 8 * kMiB - 4), x, 1024};
+  ASSERT_EQ(now(m, [&](HostContext& c) { return rt.launch(c, kernelId("relu"), 4, args, s); }).error, simSuccess);
+  ASSERT_EQ(now(m, [&](HostContext& c) { return rt.memsetAsync(c, x, 0, 64, s); }).error, simSuccess);
+  ASSERT_TRUE(m.runUntilCondition(
+      [](const Machine& mm) { return mm.devices()[1].regs().status == DeviceStatus::Halted; }));
+  ASSERT_EQ(rt.setDevice(0), simSuccess);
+  const HostOp f = now(m, [&](HostContext& c) { return rt.freeHost(c, h); });
+  EXPECT_FALSE(f.retry);
+  EXPECT_EQ(f.error, simErrorIllegalAddress);
+  EXPECT_EQ(finish(m, [&](HostContext& c) { return rt.freeHost(c, h); }), simErrorIllegalAddress);
+}
+
 TEST(RuntimeCore, Devices) {
   MachineConfig cfg;
   cfg.num_devices = 2;
