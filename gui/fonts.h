@@ -22,8 +22,9 @@
 //         │                                                      │     raise irq
 //  ┌──────▼──────────────────────────────────────────────────────┴────────┐
 //  │ sim/                Machine, Devices. (4) the command processor      │
-//  │                     hands a Launch to the compute engine (kernels/)  │
-//  │                     or a Copy/Fill to a DMA engine                   │
+//  │                     hands a Launch to the compute engine (kernels/), │
+//  │                     a Copy/Fill to a DMA engine, and does            │
+//  │                     Signal/Wait/Nop itself                           │
 //  └──────────────────────────────────────────────────────────────────────┘
 //   trace/ ◄── every box above records what it does in one shared event log.
 //
@@ -75,8 +76,10 @@
 // sheet (the font atlas). loadFonts() tells ImGui which font files to cut those
 // pictures from. The UI and Menlo files have no Chinese letters, so a third file
 // (Hiragino Sans GB) is merged in: its letters join the same font, and a script
-// comment like "# 中文注释" shows as characters instead of empty boxes. A missing
-// file is not fatal: you get a warning on stderr and ImGui's small built-in font.
+// comment like "# 中文注释" shows as characters instead of empty boxes. Missing
+// files are not fatal. If SFNS is missing, Helvetica is used. Only when no file of
+// a role loads do you get a warning on stderr and ImGui's small built-in font. A
+// missing CJK file only warns: the font still works, but Chinese shows as boxes.
 //
 // Reading order: Fonts (two handles, one per role) -> loadFonts(). Then, if you
 // want the fallbacks, addFirstAvailable() and mergeCjk() in gui/fonts.cpp, and
