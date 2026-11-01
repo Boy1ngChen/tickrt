@@ -10,6 +10,20 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
+Debug builds run UBSan with `-fno-sanitize-recover`. Loading an out-of-range value of a C enum, e.g. `static_cast<simError_t>(99)`, aborts the test, so never test invalid enum values from C++.
+
+## Comments
+
+The user learns the architecture from the headers, so every header opens with an intuition block, placed after the `#include`s and right before `namespace tickrt {`:
+
+1. A box diagram of the whole system: every layer from the host program down to the device, plus trace and gui, with numbered data-flow arrows. The header's own layer is drawn in the most detail (its internal parts, marked `◄── you are here`); other layers stay one box each. Utility headers such as `util/hash.h` mark which layers use them instead.
+2. **What each layer does**: one or two lines per layer.
+3. **This file**: which part of its layer the header is.
+4. **Intuition**: a plain-language picture or analogy of how it works.
+5. **Reading order**: which declarations to read first.
+
+`sim/device.h` is the reference example. Below the block, comment as usual: a short paragraph before an important type or function when it helps, occasional inline notes, nothing exhaustive. Each `tests/test_*.cpp` opens with a short comment saying what the file proves, which layer it tests and how to run only it. `.cpp` files get no extra comments.
+
 ## Language
 
 - Talk to the user in Chinese unless they ask otherwise.
@@ -49,7 +63,7 @@ Worktrees are managed by Orca. The repo is registered as `tickrt`.
 6. **Execute and Codex diff review.**
    - Execute the plan, either in this session or in parallel through Orca orchestration (next section), and run all tests.
    - Run the `codex-diff-review` skill against `origin/main` with the absolute spec and plan paths. It fixes every P0 and P1 in at most three rounds and stops to ask the user if any remain.
-   - When the diff matches, give the user the verification steps it produced and wait for their confirmation.
+   - When the diff matches, give the user the verification steps it produced and wait for their confirmation. Each hand-off also gives, per PR, a `code <worktree path>` command (the user reviews commits in VS Code's Source Control Graph) and a file map: every changed file with one plain-Chinese line on what it is.
 
 Both review skills come from the private `Boy1ngChen/agent-skills` repository and are installed globally in `~/.claude/skills/`. Their review logs go to `docs/superpowers/reviews/`, which stays untracked.
 7. **Finish.** Push the branch, open a PR with `gh`, squash-merge it, delete the remote and local branch, and remove the worktree.
