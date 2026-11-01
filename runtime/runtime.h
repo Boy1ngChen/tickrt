@@ -94,8 +94,8 @@
 // waits for it (Wait), so streams wait for each other on the device, without the
 // host. The default stream is the strict list: it waits for what the other lists
 // sent, and they wait for it. When a device faults, the interrupt arrives and
-// the desk writes the error on the board (sticky error); every later call
-// returns it.
+// the desk writes the error on that device's board (sticky error); every later
+// call that involves that device returns it.
 //
 // Reading order: Runtime: the memory, stream and asynchronous-work methods ->
 // submit() (the private method every packet goes through) -> the event methods

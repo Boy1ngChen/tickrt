@@ -26,10 +26,9 @@
 //   └───────────────────────────────────────────────────────────┘
 //
 // What it is for: tests of the Runtime class call its methods directly, without
-// the C API and without a current machine. finish() is the same loop as
-// runDirect (runtime/current_machine.h) with two differences: it records no
-// HostApi trace event, so a test sees only the runtime's own events, and the
-// test passes its own Machine.
+// the C API and without a current machine. finish() follows the same retry, cost
+// and wait steps as runDirect (runtime/current_machine.h) but records no HostApi
+// trace event, so a test sees only the events of the runtime and the devices.
 // =============================================================================
 
 namespace tickrt {

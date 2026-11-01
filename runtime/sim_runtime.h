@@ -67,16 +67,18 @@
 // Pointers are simulated tagged addresses (see sim/address.h), not process
 // memory: only simHostWrite / simHostRead move data between real process memory
 // and simulated pinned memory. Every call except simGetErrorString, simHostWrite
-// and simHostRead runs against the current machine (current_machine.h) as exactly
-// one runDirect around one Runtime method, and advances the clock by the call's
-// host cost (plus any wait). After a device fault those calls return the
-// device's sticky error.
+// and simHostRead runs against the current machine (current_machine.h) as
+// exactly one runDirect around a small function that calls the Runtime (usually
+// one method; simMemcpy uses two) and returns a HostOp. The call advances the clock
+// by its host cost (plus any wait). After a device fault, calls that involve
+// that device return its sticky error.
 //
 // Intuition: a shop window. A C program sees only plain functions and error
 // codes. Behind each one the Runtime does the work, and the simulated clock
 // moves as if a real GPU were attached. Async calls (simMemcpyAsync,
-// simLaunchKernel) return once the host has paid their cost; the device does the
-// work later. Waiting calls (simMemcpy, simDeviceSynchronize ...) run the clock
+// simLaunchKernel) only pay their host cost and do not wait for the device; the
+// device starts working during that cost and may still be busy when the call
+// returns. Waiting calls (simMemcpy, simDeviceSynchronize ...) run the clock
 // until the device is done.
 //
 // Reading order: simError_t -> simMallocHost, simHostWrite, simMalloc,
