@@ -76,9 +76,10 @@
 // Intuition: a shop window. A C program sees only plain functions and error
 // codes. Behind each one the Runtime does the work, and the simulated clock
 // moves as if a real GPU were attached. Async calls (simMemcpyAsync,
-// simLaunchKernel) only pay their host cost and do not wait for the device; the
-// device starts working during that cost and may still be busy when the call
-// returns. Waiting calls (simMemcpy, simDeviceSynchronize ...) run the clock
+// simLaunchKernel) do not wait for their work to finish: when the ring is full
+// they first wait for free slots, then they pay their host cost. The device
+// starts working during that cost and may still be busy when the call returns.
+// Waiting calls (simMemcpy, simDeviceSynchronize ...) run the clock
 // until the device is done.
 //
 // Reading order: simError_t -> simMallocHost, simHostWrite, simMalloc,
