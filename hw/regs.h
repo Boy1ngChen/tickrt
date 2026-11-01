@@ -16,7 +16,8 @@
 //  └──────────────────────────────────┬───────────────────────────────────┘
 //                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
 //  ┌──────────────────────────────────▼───────────────────────────────────┐
-//  │ runtime/            streams, events, memory allocator                │
+//  │ runtime/            CUDA-like C API + Runtime: streams, events,      │
+//  │                     memory allocator, atomic submit                  │
 //  └──────┬──────────────────────────────────────────────────────▲────────┘
 //         │ (1) write a command packet into the stream's ring    │ (6) interrupt:
 //         │ (2) write the doorbell register                      │     "fence moved"
@@ -40,13 +41,12 @@
 //  │  ┌────────────────────────────────────────────────────────────────┐  │
 //  │  │ register     one per written by         read by                │  │
 //  │  │ doorbell     queue   runtime (2)        device                 │  │
-//  │  │ rptr         queue   device (3)         runtime*               │  │
-//  │  │ fence        queue   device (5)         runtime*, Wait packets │  │
-//  │  │ semaphore    slot    device (Signal)    runtime*, Wait packets │  │
+//  │  │ rptr         queue   device (3)         runtime                │  │
+//  │  │ fence        queue   device (5)         runtime, Wait packets  │  │
+//  │  │ semaphore    slot    device (Signal)    runtime, Wait packets  │  │
 //  │  │ status/error device  device (on fault)  runtime                │  │
 //  │  │ irq          device  device raises (5)  runtime clears (6)     │  │
 //  │  └────────────────────────────────────────────────────────────────┘  │
-//  │  * the full runtime (planned); on main runtime/ only services irq    │
 //  └──────┬──────────────────────────────────────────────────────▲────────┘
 //         │ (3) read the packet                                  │ (5) fence = seq,
 //         │                                                      │     raise irq
@@ -62,8 +62,7 @@
 //   host program  Says what to compute: allocate, copy, launch, wait.
 //   runtime/      Turns each call into command packets and keeps the bookkeeping
 //                 (streams, events, allocations). It reaches the device only
-//                 through hw/. On main it is still a skeleton that services
-//                 interrupts; the full runtime is planned.
+//                 through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
