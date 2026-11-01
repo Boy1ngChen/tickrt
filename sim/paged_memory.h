@@ -34,13 +34,16 @@
 //  │                                                                      │
 //  │  PagedMemory  ◄── you are here                                       │
 //  │  page table   [ 0 ][ 1 ][ 2 ][ 3 ] ...  one slot per 4 KiB page      │
-//  │                 │    │  null   │         null = never written:       │
-//  │                 ▼    ▼         ▼         reads as zeros, no storage  │
-//  │  pages          [p0] [p1]      [p3]      each page is 4 KiB of bytes │
+//  │                 │    │  null   │         null = all zeros with no    │
+//  │                 ▼    ▼         ▼         storage (never written, or  │
+//  │  pages          [p0] [p1]      [p3]      zero-filled whole)          │
 //  │                                                                      │
 //  │  Copy a PagedMemory (a snapshot): only the table is copied, both     │
 //  │  copies point at the same pages.                                     │
 //  │  Write to a shared page: copy that one page first (copy-on-write).   │
+//  │  (4) in each Device the command processor hands Launch to the        │
+//  │      compute engine, Copy/Fill to a DMA engine, and does             │
+//  │      Signal/Wait/Nop itself                                          │
 //  └──────────────────────────────────────────────────────────────────────┘
 //   kernels/ ── beside the compute engine: the math it runs (relu, matmul ...).
 //   trace/ ◄── every box records what it does.
@@ -50,10 +53,10 @@
 //   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
 //                 call the C API directly; script/ parses .tks scripts (running them
 //                 is planned).
-//   runtime/      The CUDA-like C API and the Runtime behind it. Turns each call into
-//                 command packets (a batch lands in the ring all at once or not at
-//                 all) and keeps the bookkeeping (streams, events, allocations). It
-//                 reaches the device only through hw/.
+//   runtime/      The CUDA-like C API and the Runtime behind it. Turns each call that
+//                 needs the device into command packets (a batch lands in the ring
+//                 all at once or not at all) and keeps the bookkeeping (streams,
+//                 events, allocations). It reaches the device only through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no simulation behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.

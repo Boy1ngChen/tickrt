@@ -33,6 +33,9 @@
 //  │  │ speeds, sizes, queue count,    │                                  │
 //  │  │ engine count                   │                                  │
 //  │  └────────────────────────────────┘                                  │
+//  │  (4) in each Device the command processor hands Launch to the        │
+//  │      compute engine, Copy/Fill to a DMA engine, and does             │
+//  │      Signal/Wait/Nop itself                                          │
 //  └──────────────────────────────────────────────────────────────────────┘
 //   kernels/ ── beside the compute engine: the math it runs (relu, matmul ...).
 //   trace/ ◄── every box records what it does.
@@ -42,10 +45,10 @@
 //   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
 //                 call the C API directly; script/ parses .tks scripts (running them
 //                 is planned).
-//   runtime/      The CUDA-like C API and the Runtime behind it. Turns each call into
-//                 command packets (a batch lands in the ring all at once or not at
-//                 all) and keeps the bookkeeping (streams, events, allocations). It
-//                 reaches the device only through hw/.
+//   runtime/      The CUDA-like C API and the Runtime behind it. Turns each call that
+//                 needs the device into command packets (a batch lands in the ring
+//                 all at once or not at all) and keeps the bookkeeping (streams,
+//                 events, allocations). It reaches the device only through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no simulation behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
@@ -59,8 +62,8 @@
 //
 // Intuition: the spec sheet on the box. How fast is a GPU (flops and bytes per cycle), how much
 // memory does it have, how many mailboxes (hardware queues) and copy machines (DMA engines)?
-// Change a number here and the same program runs faster or slower, but it computes the same
-// result.
+// Change a speed here and a correctly synchronized program runs faster or slower but computes
+// the same result; shrink a size and it may run out of memory or queue space.
 //
 // Reading order: DeviceConfig -> MachineConfig.
 // =============================================================================
