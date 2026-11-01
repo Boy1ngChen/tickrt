@@ -61,6 +61,12 @@ target_link_libraries(tickrt_tests PRIVATE tickrt_core GTest::gtest_main nlohman
 tickrt_target_warnings(tickrt_tests)
 gtest_discover_tests(tickrt_tests PROPERTIES TIMEOUT 60)
 
+add_executable(tickrt_example_hello examples/hello.cpp)
+target_link_libraries(tickrt_example_hello PRIVATE tickrt_core)
+tickrt_target_warnings(tickrt_example_hello)
+add_test(NAME example_hello COMMAND tickrt_example_hello)
+set_tests_properties(example_hello PROPERTIES TIMEOUT 60)
+
 if(TICKRT_BUILD_GUI)
   add_executable(tickrt_gui gui/main.cpp gui/fonts.cpp)
   target_link_libraries(tickrt_gui PRIVATE tickrt_core tickrt_imgui)
