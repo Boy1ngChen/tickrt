@@ -1,3 +1,11 @@
+// Tests for the hw/ layer (hw/packet.h, hw/layout.h, hw/regs.h) plus the defaults of
+// sim/config.h. They prove that a command packet is exactly 64 bytes and survives a trip through
+// host memory, that the host layout gives every ring slot and argument block its own place and
+// rejects unusable configurations, and that the registers are sized from the config and every
+// field changes the state hash.
+//
+// Run only these: ./build/tickrt_tests --gtest_filter='Config.*:Packet.*:HostLayout.*:DeviceRegs.*'
+
 #include <cstdint>
 #include <stdexcept>
 
