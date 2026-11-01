@@ -13,49 +13,58 @@
 //  └──────────────────────────────────┬───────────────────────────────────┘
 //                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
 //  ┌──────────────────────────────────▼───────────────────────────────────┐
-//  │ runtime/            streams, events, memory allocator                ├──(A)──┐
-//  └──────┬──────────────────────────────────────────────────────▲────────┘       │
-//         │ (1) write a command packet into the stream's ring    │ (6) interrupt  │
-//         │ (2) write the doorbell register                      │                │
-//  ┌──────▼──────────────────────────────────────────────────────┴────────┐       │
-//  │ hw/   rings in host memory, registers (pure data, records nothing)   │       │
-//  └──────┬──────────────────────────────────────────────────────▲────────┘       │
-//         │ (3) read the packet                                  │ (5) set fence, │
-//         │                                                      │     raise irq  │
-//  ┌──────▼──────────────────────────────────────────────────────┴────────┐       │
-//  │ sim/  Device: command processor ─(4)─► compute engine (kernels/)     ├──(B)──┤
-//  │                                 ─(4)─► DMA engines                   │       │
-//  └──────────────────────────────────────────────────────────────────────┘       │
-//                                              every event: TraceLog::add()       │
-//  ┌──────────────────────────────────────────────────────────────────────────────▼────────┐
-//  │ trace/   chrome_export.h ◄── you are here                                             │
-//  │                                                                                       │
-//  │  who records what (comp = which part, lane = which queue or engine):                  │
-//  │   (A) runtime/  HostIrq   an interrupt was serviced                                   │
-//  │                 HostApi   one public API call                         (planned)       │
-//  │                 Ring      a packet was written into a ring            (planned)       │
-//  │                 Mmio      the doorbell was written                    (planned)       │
-//  │                 Alloc     device or pinned memory allocated or freed  (planned)       │
-//  │   (B) sim/      CommandProcessor  a command is fetched and decoded (Begin .. End)     │
-//  │                 Compute, Dma      an engine is busy with a job     (Begin .. End)     │
-//  │                 Regs              fence write, semaphore write, device fault          │
-//  │                                                                                       │
-//  │   TraceEvent = { cycle, device, comp, lane, kind, duration,                           │
-//  │                  task_id, stream_id, name, detail }                                   │
-//  │        │ add()                                                                        │
-//  │   ┌────▼────────────────────────────────┐ hash()   ┌─────────────────────────────┐    │
-//  │   │ TraceLog                            ├─────────►│ one 64-bit number: the same │    │
-//  │   │ one append-only list of events in   │          │ run always gives the same   │    │
-//  │   │ the order they happened; the        │          │ hash (determinism tests)    │    │
-//  │   │ Machine owns it                     │          └─────────────────────────────┘    │
-//  │   └──┬────────────────┬─────────────▲───┘                                             │
-//  │      │ events()       │             │ truncate(n): rewinding cuts the log back        │
-//  │      │                │             │ to the length it had then (planned)             │
-//  │      ▼                ▼                                                               │
-//  │   gui/ timeline    toChromeTraceJson()  ◄──                                           │
-//  │   (planned)        chrome_export.h: one JSON text, open it in ui.perfetto.dev         │
-//  └───────────────────────────────────────────────────────────────────────────────────────┘
-//   sim/machine.h: the Machine owns the one TraceLog.   gui/ ── reads the log, never writes it.
+//  │ runtime/   streams, events, allocator (planned; today it only        ├──(A)─────┐
+//  │            services interrupts)                                      │          │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘          │
+//         │ (1) write a command packet into the stream's ring    │ (6) the host      │
+//         │ (2) write the doorbell register        (planned)     │ services the      │
+//         │                                                      │ interrupt         │
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐          │
+//  │ hw/   rings in host memory, registers (pure data, records nothing)   │          │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘          │
+//         │ (3) read the packet                                  │ (5) fence = seq,  │
+//         │                                                      │     raise irq     │
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐          │
+//  │ sim/  Device: the command processor does Signal/Wait/Nop itself      ├──(B)─────┤
+//  │    ├─(4) Launch ─────► compute engine (kernels/) ─┐                  │          │
+//  │    └─(4) Copy, Fill ─► DMA engines ───────────────┴─► device memory  │          │
+//  └──────────────────────────────────────────────────────────────────────┘          │
+//                                              every event: TraceLog::add()          │
+//  ┌─────────────────────────────────────────────────────────────────────────────────▼────────┐
+//  │ trace/   chrome_export.h ◄── you are here                                                │
+//  │                                                                                          │
+//  │  who records what (comp = which part, lane = which queue or engine):                     │
+//  │   (A) runtime/  HostIrq           an interrupt was serviced                              │
+//  │                 HostApi           one public API call                (planned)           │
+//  │                 Ring              a packet was written into a ring   (planned)           │
+//  │                 Mmio              the doorbell was written           (planned)           │
+//  │                 Alloc             memory was allocated or freed      (planned)           │
+//  │   (B) sim/      CommandProcessor  a command is fetched and decoded   (Begin .. End)      │
+//  │                 Compute, Dma      an engine is busy with a job       (Begin .. End)      │
+//  │                 Regs              fence write, semaphore write, device fault             │
+//  │                                                                                          │
+//  │   TraceEvent = { cycle, device, comp, lane, kind, duration,                              │
+//  │                  task_id, stream_id, name, detail }                                      │
+//  │        │ add()                                                                           │
+//  │   ┌────▼────────────────────────────────┐ hash()   ┌─────────────────────────────┐       │
+//  │   │ TraceLog                            ├─────────►│ one 64-bit number: the same │       │
+//  │   │ one append-only list of events, in  │          │ run always gives the same   │       │
+//  │   │ the order they were recorded; the   │          │ hash (determinism tests)    │       │
+//  │   │ Machine owns it                     │          └─────────────────────────────┘       │
+//  │   └──┬────────────────┬─────────────▲───┘                                                │
+//  │      │ events()       │             │ truncate(n): rewinding cuts the log back           │
+//  │      │                │             │ to the length it had then (planned)                │
+//  │      │                ▼                                                                  │
+//  │      │             toChromeTraceJson()  ◄──                                              │
+//  │      │             chrome_export.h: one JSON text, open it in ui.perfetto.dev            │
+//  └──────┬────────────────────────────────────────────────────────────────────────────────────┘
+//         │ events(): the timeline panel (planned)
+//  ┌──────▼───────────────────────────────────────────────────────────────┐
+//  │ gui/  a docking shell today. Planned: show the log and the machine   │
+//  │       state, read only; its only writes are control commands (run,   │
+//  │       step, rewind, reset).                                          │
+//  └──────────────────────────────────────────────────────────────────────┘
+//   sim/machine.h: the Machine owns the one TraceLog.
 //
 // What each layer does:
 //   host program  Says what to compute: allocate, copy, launch, wait.
@@ -66,7 +75,9 @@
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
 //   kernels/      The math a compute engine runs (relu, matmul ...).
-//   trace/, gui/  Observers. They never change simulation state.
+//   trace/        An observer: it only records what the other layers report.
+//   gui/          Shows the state and the log (planned). Its only writes are control
+//                 commands: run, step, rewind, reset.
 //
 // This file: the export side of trace/. It reads a TraceLog (trace.h) and writes it
 // as Chrome Trace Event JSON, the format ui.perfetto.dev and chrome://tracing open.
@@ -96,8 +107,8 @@ namespace tickrt {
 //
 // The output starts with metadata events that name every process and thread row seen in the
 // log, then has one JSON event per log event, in log order. Strings are escaped, and invalid
-// UTF-8 bytes become U+FFFD, so the text always parses as JSON. The same log always gives the
-// same text.
+// UTF-8 bytes become U+FFFD, so the text always parses as JSON. The same log and clock_ghz
+// always give the same text.
 std::string toChromeTraceJson(const TraceLog& log, double clock_ghz);
 
 }  // namespace tickrt
