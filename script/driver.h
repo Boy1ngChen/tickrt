@@ -19,7 +19,7 @@
 // =============================================================================
 //
 //  ┌──────────────────────────────────────────────────────────────────────┐
-//  │ script/  the host program, written as a .tks text file               │
+//  │ script/  runs the host program written in examples/*.tks             │
 //  │                                                                      │
 //  │ runScript (run.h), called by tickrt_cli run FILE                     │
 //  │    │                                          ▲                      │
@@ -52,11 +52,12 @@
 //   trace/ ◄── every box records what it does.     gui/ ── reads, never writes.
 //
 // What each layer does:
-//   script/       The host program as text: parsed once into a Program, then run
-//                 by the ScriptDriver one micro-op at a time.
-//   runtime/      Turns each call into command packets and keeps the bookkeeping
-//                 (streams, events, allocations). It reaches the device only
-//                 through hw/.
+//   script/       Runs a host program written as text (examples/*.tks; the C++
+//                 ones, examples/*.cpp, call the C API directly): parsed once
+//                 into a Program, then run by the ScriptDriver micro-op by micro-op.
+//   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
+//                 allocations. Copies, fills, launches and event records/waits
+//                 become command packets, sent to the device only through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
