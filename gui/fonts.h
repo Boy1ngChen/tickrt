@@ -11,7 +11,8 @@
 //  └──────────────────────────────────┬───────────────────────────────────┘
 //                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
 //  ┌──────────────────────────────────▼───────────────────────────────────┐
-//  │ runtime/            streams, events, memory allocator                │
+//  │ runtime/            CUDA-like C API + Runtime: streams, events,      │
+//  │                     allocator, atomic submit                         │
 //  └──────┬──────────────────────────────────────────────────────▲────────┘
 //         │ (1) write a command packet into the stream's ring    │ (6) interrupt:
 //         │ (2) write the doorbell register                      │     "fence moved"
