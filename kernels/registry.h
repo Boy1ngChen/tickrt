@@ -77,8 +77,9 @@
 // kernel by its id (its position in the table); KernelRegistry::at(id) returns its
 // KernelDesc. At dispatch the compute engine (sim/device.cpp) calls cost() to learn
 // how many cycles the launch takes and run() to compute the real result through a
-// KernelMemory. The script parser (script/) uses find(), arg_names and default_grid
-// to check a launch line and fill in a missing grid. The math itself lives in
+// KernelMemory. Before that, the runtime (simLaunchKernel) checks the argument count
+// against arg_names, and the script parser (script/) uses find(), arg_names and
+// default_grid to check a launch line and fill in a missing grid. The math lives in
 // reference.h; matmul uses Accelerate's cblas_sgemm instead when it is built in.
 //
 // Intuition: a recipe book. Each page (KernelDesc) has a dish name, a list of
