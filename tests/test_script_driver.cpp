@@ -395,6 +395,13 @@ TEST(ScriptDriver, ReadScriptFile) {
   EXPECT_EQ(*hello, example("hello.tks"));
   EXPECT_FALSE(readScriptFile(TICKRT_SOURCE_DIR "/examples"));
   EXPECT_FALSE(readScriptFile(TICKRT_SOURCE_DIR "/examples/does_not_exist.tks"));
+
+  // An empty file is an empty script, not an unreadable one.
+  const std::string empty = ::testing::TempDir() + "tickrt_empty_script.tks";
+  std::ofstream(empty, std::ios::binary | std::ios::trunc).close();
+  const auto e = readScriptFile(empty);
+  ASSERT_TRUE(e);
+  EXPECT_EQ(*e, "");
 }
 
 TEST(ScriptDriver, EvalCheckExpr) {

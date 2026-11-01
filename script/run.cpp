@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <sstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <variant>
@@ -21,10 +21,9 @@ std::optional<std::string> readScriptFile(const std::string& path) {
   if (!std::filesystem::is_regular_file(path, ec)) return std::nullopt;
   std::ifstream in(path, std::ios::binary);
   if (!in) return std::nullopt;
-  std::stringstream ss;
-  ss << in.rdbuf();
-  if (in.bad() || ss.fail()) return std::nullopt;
-  return ss.str();
+  std::string out{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  if (in.bad()) return std::nullopt;
+  return out;
 }
 
 RunResult runScript(std::string_view source, const MachineConfig& cfg) {
