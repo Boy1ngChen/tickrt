@@ -14,7 +14,7 @@
 // =============================================================================
 //
 //  ┌──────────────────────────────────────────────────────────────────────┐
-//  │ host program        examples/*.cpp, script/*.tks                     │
+//  │ host program        examples/*.cpp, examples/*.tks                   │
 //  └──────────────────────────────────┬───────────────────────────────────┘
 //                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
 //  ┌──────────────────────────────────▼───────────────────────────────────┐
@@ -63,9 +63,9 @@
 //
 // What each layer does:
 //   host program  Says what to compute: allocate, copy, launch, wait.
-//   runtime/      Turns each call into command packets and keeps the bookkeeping
-//                 (streams, events, allocations). It reaches the device only
-//                 through hw/.
+//   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
+//                 allocations. Copies, fills, launches and event records/waits
+//                 become command packets, sent to the device only through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
