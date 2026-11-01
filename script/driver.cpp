@@ -29,7 +29,6 @@ bool isEvent(const Program& p, const std::string& name) {
 
 uint32_t microOpCount(const Instruction& ins) { return ins.op == ScriptOp::Host ? 2 : 1; }
 
-// xorshift64*.
 uint64_t nextRandom(uint64_t& x) {
   x ^= x >> 12;
   x ^= x << 25;
@@ -37,8 +36,6 @@ uint64_t nextRandom(uint64_t& x) {
   return x * 0x2545F4914F6CDD1Dull;
 }
 
-// The init values of a host buffer: zero, rand (xorshift64* seeded with the FNV-1a hash of the
-// name, floats in [-1, 1)) or seq (0, 1, 2, ...). A trailing partial float stays zero.
 std::vector<uint8_t> initBytes(const std::string& name, const std::string& init, uint64_t bytes) {
   std::vector<uint8_t> out(bytes, 0);
   if (init == "zero") return out;
@@ -48,7 +45,6 @@ std::vector<uint8_t> initBytes(const std::string& name, const std::string& init,
   for (uint64_t k = 0; (k + 1) * sizeof(float) <= bytes; ++k) {
     float f = 0;
     if (init == "rand") {
-      // 24 random bits: k / 2^23 - 1 is exact in a float and lies in [-1, 1).
       f = static_cast<float>(nextRandom(state) >> 40) / 8388608.0f - 1.0f;
     } else {
       f = static_cast<float>(k);
@@ -141,7 +137,7 @@ void ScriptDriver::hostTick(HostContext& ctx, Runtime& rt) {
       case State::Failed: return;
       case State::Busy:
         if (ctx.cycle < busy_until_) return;
-        state_ = State::BlockedWait;  // an empty wait is met at once
+        state_ = State::BlockedWait;
         break;
       case State::BlockedWait: {
         if (!wait_.satisfied(ctx, rt)) return;
@@ -158,7 +154,7 @@ void ScriptDriver::hostTick(HostContext& ctx, Runtime& rt) {
       case State::BlockedRetry:
         if (!wait_.satisfied(ctx, rt)) return;
         wait_ = {};
-        state_ = State::Ready;  // re-executes the same micro-op below
+        state_ = State::Ready;
         break;
       case State::Ready:
         if (pc_ >= program_->instructions.size()) {
@@ -214,7 +210,6 @@ HostOp ScriptDriver::call(HostContext& ctx, Runtime& rt, const Instruction& ins)
     const auto it = bindings_.find(name);
     return it == bindings_.end() ? missing : it->second;
   };
-  // Missing bindings cannot occur for parsed programs; they map to invalid handles.
   const auto addr = [&](const std::string& name) { return bound(name, 0); };
   const auto stream = [&](const std::string& name) {
     if (name.empty()) return rt.defaultStream(rt.currentDevice());

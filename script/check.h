@@ -79,7 +79,8 @@ struct CheckResult {
 std::variant<std::vector<float>, std::string> evalCheckExpr(
     const Expr& e, const std::function<std::vector<float>(const std::string&)>& readHostFloats);
 
-// |a-b| <= 1e-4 + 1e-4·|b| for every element. On failure why (when not null) is
+// |a-b| <= 1e-4 + 1e-4·|b| for every element; a NaN or infinity matches only an equal value
+// (NaN never). On failure why (when not null) is
 // "element i differs: got a, expected b" or "length differs: got m, expected n".
 bool floatsClose(std::span<const float> got, std::span<const float> want, std::string* why);
 

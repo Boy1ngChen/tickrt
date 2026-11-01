@@ -75,6 +75,10 @@
 // (BlockedRetry: "the ring is full"). Free steps (writing init values, grading
 // a check) happen instantly, back to back, in the same cycle.
 //
+// Init values (the `host` init micro-op, 0 cycles): zero; rand = xorshift64* seeded with the
+// FNV-1a hash of the buffer name, each float k / 2^23 - 1 from 24 random bits, so in [-1, 1);
+// seq = 0, 1, 2, ... A trailing partial float stays zero.
+//
 // Reading order: ScriptDriver -> hostTick() -> State (the private stopwatch
 // states) -> nextEventCycle().
 // =============================================================================
@@ -104,12 +108,13 @@ class ScriptDriver : public HostDriver {
 
  private:
   // Ready: about to execute the next micro-op. Busy: spending a call's cost. BlockedWait: the cost
-  // is spent, waiting for the call's wait. BlockedRetry: the call returned retry; it is issued
+  // is spent, waiting for the call's wait (an empty wait is met at once). BlockedRetry: the call returned retry; it is issued
   // again once its wait is met.
   enum class State : uint8_t { Ready, Busy, BlockedWait, BlockedRetry, Finished, Failed };
 
   const Instruction& current() const { return program_->instructions[pc_]; }
   // Executes the current micro-op; leaves Ready only for a runtime call (Busy or BlockedRetry).
+  // A name without a binding (impossible for a parsed program) maps to an invalid handle.
   void execute(HostContext& ctx, Runtime& rt);
   HostOp call(HostContext& ctx, Runtime& rt, const Instruction& ins);
   void finishMicroOp();

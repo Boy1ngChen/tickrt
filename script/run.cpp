@@ -1,6 +1,9 @@
 #include "script/run.h"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <variant>
@@ -12,6 +15,17 @@
 #include "sim/machine.h"
 
 namespace tickrt {
+
+std::optional<std::string> readScriptFile(const std::string& path) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec)) return std::nullopt;
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return std::nullopt;
+  std::stringstream ss;
+  ss << in.rdbuf();
+  if (in.bad() || ss.fail()) return std::nullopt;
+  return ss.str();
+}
 
 RunResult runScript(std::string_view source, const MachineConfig& cfg) {
   RunResult r;

@@ -2,7 +2,6 @@
 #include <exception>
 #include <fstream>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -36,23 +35,20 @@ int main(int argc, char** argv) {
   }
   if (!file) return usage();
 
-  std::ifstream in(*file, std::ios::binary);
-  if (!in) {
+  const std::optional<std::string> source = tickrt::readScriptFile(*file);
+  if (!source) {
     std::fprintf(stderr, "cannot read %s\n", file->c_str());
     return 2;
   }
-  std::stringstream ss;
-  ss << in.rdbuf();
 
   const tickrt::MachineConfig cfg;
   tickrt::RunResult r;
   try {
-    r = tickrt::runScript(ss.str(), cfg);
+    r = tickrt::runScript(*source, cfg);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 2;
   }
-  // A parse error runs nothing; a runtime error always leaves at least the failed call's HostApi event.
   if (r.error && r.trace.size() == 0) {
     std::fprintf(stderr, "%s:%d: %s\n", file->c_str(), r.error->line, r.error->message.c_str());
     return 2;

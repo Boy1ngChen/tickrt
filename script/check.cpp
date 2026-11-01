@@ -81,7 +81,7 @@ std::variant<std::vector<float>, std::string> evalCheckExpr(
     if (t[1].size() != kn) return mismatch(e.text, "b", t[1].size(), kn);
     return ref::matmul(t[0], t[1], d[0], d[1], d[2]);
   }
-  size_t n = 0;  // softmax_ref
+  size_t n = 0;
   if (!product(d[0], d[1], &n)) return std::string("size overflow");
   if (t[0].size() != n) return mismatch(e.text, "x", t[0].size(), n);
   return ref::softmax(t[0], d[0], d[1]);
@@ -95,7 +95,7 @@ bool floatsClose(std::span<const float> got, std::span<const float> want, std::s
   for (size_t i = 0; i < got.size(); ++i) {
     const float a = got[i], b = want[i];
     if (a == b) continue;
-    if (std::fabs(static_cast<double>(a) - b) <= 1e-4 + 1e-4 * std::fabs(static_cast<double>(b))) continue;
+    if (std::isfinite(a) && std::isfinite(b) && std::fabs(static_cast<double>(a) - b) <= 1e-4 + 1e-4 * std::fabs(static_cast<double>(b))) continue;
     if (why) *why = "element " + std::to_string(i) + " differs: got " + fmt(a) + ", expected " + fmt(b);
     return false;
   }

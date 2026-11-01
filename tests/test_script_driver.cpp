@@ -377,6 +377,26 @@ TEST(ScriptDriver, FloatsClose) {
   EXPECT_FALSE(floatsClose(std::vector<float>{nan}, std::vector<float>{0.0f}, nullptr));
 }
 
+TEST(ScriptDriver, FloatsCloseNonFinite) {
+  const float inf = std::numeric_limits<float>::infinity();
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  std::string why;
+  EXPECT_FALSE(floatsClose(std::vector<float>{0.0f}, std::vector<float>{inf}, &why));
+  EXPECT_EQ(why, "element 0 differs: got 0, expected inf");
+  EXPECT_FALSE(floatsClose(std::vector<float>{-inf}, std::vector<float>{inf}, nullptr));
+  EXPECT_FALSE(floatsClose(std::vector<float>{1.0f}, std::vector<float>{nan}, nullptr));
+  EXPECT_FALSE(floatsClose(std::vector<float>{inf}, std::vector<float>{1e38f}, nullptr));
+  EXPECT_TRUE(floatsClose(std::vector<float>{inf, -inf}, std::vector<float>{inf, -inf}, &why)) << why;
+}
+
+TEST(ScriptDriver, ReadScriptFile) {
+  const auto hello = readScriptFile(TICKRT_SOURCE_DIR "/examples/hello.tks");
+  ASSERT_TRUE(hello);
+  EXPECT_EQ(*hello, example("hello.tks"));
+  EXPECT_FALSE(readScriptFile(TICKRT_SOURCE_DIR "/examples"));
+  EXPECT_FALSE(readScriptFile(TICKRT_SOURCE_DIR "/examples/does_not_exist.tks"));
+}
+
 TEST(ScriptDriver, EvalCheckExpr) {
   const auto read = [](const std::string& name) {
     if (name == "x") return std::vector<float>{-1.0f, 2.0f, -3.0f, 4.0f};

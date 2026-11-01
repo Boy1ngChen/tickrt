@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -64,7 +65,7 @@
 // Intuition: the "run" button with no pauses. The GUI steps the same Machine
 // and driver one cycle or one event at a time; runScript just never stops.
 //
-// Reading order: RunResult -> runScript.
+// Reading order: RunResult -> runScript -> readScriptFile.
 // =============================================================================
 
 namespace tickrt {
@@ -76,6 +77,9 @@ struct RunResult {
   bool hung = false;         // the driver was still Blocked when no event remained
   TraceLog trace;
 };
+
+// The contents of a script file, or nullopt when path is not a readable regular file.
+std::optional<std::string> readScriptFile(const std::string& path);
 
 // On a parse error only `error` is set. Throws std::invalid_argument for an invalid cfg.
 RunResult runScript(std::string_view source, const MachineConfig& cfg = {});
