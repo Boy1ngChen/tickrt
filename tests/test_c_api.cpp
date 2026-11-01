@@ -30,6 +30,8 @@ simKernel_t kernel(const char* name) {
   return k;
 }
 
+uint32_t kernelId(const char* name) { return *KernelRegistry::builtin().find(name); }
+
 void drain(Machine& m) {
   while (m.advanceToNextEvent()) {
   }
@@ -157,6 +159,41 @@ TEST(CApi, QueriesReturnStickyError) {
   EXPECT_EQ(simEventCreate(&e), simErrorIllegalAddress);
   EXPECT_EQ(simStreamQuery(nullptr), simErrorIllegalAddress);
   EXPECT_EQ(simMemcpyAsync(x, x, 64, simMemcpyDefault, nullptr), simErrorIllegalAddress);
+  // The device error comes before argument checks.
+  EXPECT_EQ(simMalloc(nullptr, 64), simErrorIllegalAddress);
+  EXPECT_EQ(simMallocHost(nullptr, 64), simErrorIllegalAddress);
+  EXPECT_EQ(simStreamCreate(nullptr), simErrorIllegalAddress);
+  EXPECT_EQ(simEventCreate(nullptr), simErrorIllegalAddress);
+  EXPECT_EQ(simGetDeviceCount(nullptr), simErrorIllegalAddress);
+  EXPECT_EQ(simGetKernel(nullptr, nullptr), simErrorIllegalAddress);
+  EXPECT_EQ(simLaunchKernel(kernelId("relu"), {0, 1, 1}, nullptr, 3, nullptr), simErrorIllegalAddress);
+}
+
+TEST(CApi, StreamCallsCheckTheStreamsDevice) {
+  MachineConfig cfg;
+  cfg.num_devices = 2;
+  Machine m(cfg);
+  ScopedCurrentMachine g(m);
+  ASSERT_EQ(simSetDevice(1), simSuccess);
+  void *d1 = nullptr, *h = nullptr;
+  ASSERT_EQ(simMalloc(&d1, 4096), simSuccess);
+  ASSERT_EQ(simMallocHost(&h, 4096), simSuccess);
+  simStream_t s1 = nullptr;
+  ASSERT_EQ(simStreamCreate(&s1), simSuccess);
+  ASSERT_EQ(simSetDevice(0), simSuccess);
+  void* x = nullptr;
+  ASSERT_EQ(simMalloc(&x, 4096), simSuccess);
+  const uint64_t bad[] = {makeDeviceAddr(0, 8 * kMiB - 4), word(x), 1024};
+  ASSERT_EQ(simLaunchKernel(kernel("relu"), {4, 1, 1}, bad, 3, nullptr), simSuccess);
+  ASSERT_EQ(simDeviceSynchronize(), simErrorIllegalAddress);  // device 0 is Halted and current
+  // Device 1 is healthy: work on its stream still runs.
+  const uint64_t ok[] = {word(d1), 1024, packFloat(1.0f)};
+  EXPECT_EQ(simMemcpyAsync(d1, h, 4096, simMemcpyHostToDevice, s1), simSuccess);
+  EXPECT_EQ(simMemsetAsync(d1, 0, 4096, s1), simSuccess);
+  EXPECT_EQ(simLaunchKernel(kernelId("fill"), {4, 1, 1}, ok, 3, s1), simSuccess);
+  EXPECT_EQ(simStreamSynchronize(s1), simSuccess);
+  // The default stream of the current device reports device 0's error.
+  EXPECT_EQ(simMemcpyAsync(x, h, 64, simMemcpyHostToDevice, nullptr), simErrorIllegalAddress);
 }
 
 TEST(CApi, ErrorStrings) {
