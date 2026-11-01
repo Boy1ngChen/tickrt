@@ -10,7 +10,7 @@
 // =============================================================================
 //
 //  ┌──────────────────────────────────────────────────────────────────────┐
-//  │ host program        examples/*.cpp, script/*.tks                     │
+//  │ host program        examples/*.cpp, examples/*.tks                   │
 //  └──────────────────────────────────┬───────────────────────────────────┘
 //                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
 //  ┌──────────────────────────────────▼───────────────────────────────────┐
@@ -46,12 +46,11 @@
 //
 // What each layer does:
 //   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
-//                 call the C API directly; script/ parses .tks scripts (running them
-//                 is planned).
-//   runtime/      The CUDA-like C API and the Runtime behind it. Turns each call that
-//                 needs the device into command packets (a batch lands in the ring
-//                 all at once or not at all) and keeps the bookkeeping (streams,
-//                 events, allocations). It reaches the device only through hw/.
+//                 call the C API directly; script/ parses the examples/*.tks scripts
+//                 (running them is planned).
+//   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
+//                 allocations. Copies, fills, launches and event records/waits
+//                 become command packets, sent to the device only through hw/.
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no simulation behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
