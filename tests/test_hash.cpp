@@ -1,3 +1,8 @@
+// Tests for the FNV-1a hash in util/hash.h, the utility behind every state hash and trace hash.
+// They prove known reference values, length-prefixed strings and that add() hashes an object's
+// bytes.
+// Run only these: ./build/tickrt_tests --gtest_filter='Fnv1a.*'
+
 #include <cstdint>
 
 #include <gtest/gtest.h>

@@ -1,3 +1,9 @@
+// Tests for one simulated GPU (sim/device.h) and its timing model (sim/timing.h), driven
+// directly through hw/ rings and registers, with no runtime. They prove the tick order, that
+// engines read at start and write at completion, that Wait blocks until its condition holds,
+// that bad commands halt the device, and that event skipping matches cycle-by-cycle ticking.
+// Run only these: ./build/tickrt_tests --gtest_filter='Device.*:Timing.*'
+
 #include <gtest/gtest.h>
 
 #include <algorithm>

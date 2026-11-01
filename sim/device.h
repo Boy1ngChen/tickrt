@@ -17,6 +17,75 @@
 #include "trace/trace.h"
 #include "util/hash.h"
 
+// =============================================================================
+// sim/device.h: one simulated GPU
+// =============================================================================
+//
+//  ┌──────────────────────────────────────────────────────────────────────┐
+//  │ host program        examples/*.cpp, script/*.tks                     │
+//  └──────────────────────────────────┬───────────────────────────────────┘
+//                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
+//  ┌──────────────────────────────────▼───────────────────────────────────┐
+//  │ runtime/            CUDA-like C API (sim_runtime.h) + Runtime:       │
+//  │                     streams, events, allocator, atomic submit        │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘
+//         │ (1) write a command packet into the stream's ring    │ (6) interrupt:
+//         │ (2) write the doorbell register                      │     "fence moved"
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐
+//  │ hw/   host memory:  [ring q0][ring q1] ... [arg blocks][pinned heap] │
+//  │       registers:    doorbell  rptr  fence  semaphore  status  irq    │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘
+//         │ (3) read the packet                                  │ (5) fence = seq,
+//         │                                                      │     raise irq
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐
+//  │ sim/  Device  ◄── you are here   (one per GPU, owned by the Machine) │
+//  │                                                                      │
+//  │  ┌───────────────────┐ (4) Launch  ┌────────────────┐                │
+//  │  │ command processor ├────────────►│ compute engine ├──┐ (kernels/)  │
+//  │  │ picks a queue,    │             └────────────────┘  │             │
+//  │  │ decodes, hands    │ (4) Copy,   ┌────────────────┐  ├──► device   │
+//  │  │ off (or does      ├────────────►│ DMA engines    ├──┘    memory   │
+//  │  │ Signal/Wait/Nop)  │     Fill    └────────────────┘                │
+//  │  └───────────────────┘      (DMA also reads and writes host memory)  │
+//  │                                                                      │
+//  │  device memory: copy-on-write pages (sim/paged_memory.h)             │
+//  │  how long each job runs: the timing model (sim/timing.h)             │
+//  └──────────────────────────────────────────────────────────────────────┘
+//   trace/ ◄── every box records what it does.
+//   gui/   ── shows state and trace; its only writes are run, step and rewind (panels planned).
+//
+// What each layer does:
+//   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
+//                 call the C API directly; script/ parses .tks scripts (running them
+//                 is planned).
+//   runtime/      The CUDA-like C API and the Runtime behind it. Turns each call into
+//                 command packets (a batch lands in the ring all at once or not at
+//                 all) and keeps the bookkeeping (streams, events, allocations). It
+//                 reaches the device only through hw/.
+//   hw/           The contract between host and device: rings in host memory and
+//                 memory-mapped registers. Pure data, no simulation behavior.
+//   sim/          The hardware itself, advanced one clock cycle at a time.
+//   kernels/      The math a compute engine runs (relu, matmul ...).
+//   trace/        A log every layer appends to. Nothing reads it to decide what to do.
+//   gui/          Draws the state and the trace; it never changes them directly.
+//
+// This file: one Device = a command processor, one compute engine, a few DMA engines and its
+// own memory. The numbers (1)-(6) follow one command from the host program down and back up
+// again.
+//
+// Intuition: a small factory. Orders (packets) wait in mailboxes (rings), one mailbox per
+// hardware queue. The foreman (command processor) looks through the mailboxes in turn, reads
+// the next order (decoding takes a few cycles) and hands it to a free machine; Signal, Wait and
+// Nop orders the foreman handles directly. The machines (engines) work for a fixed number of
+// cycles. A machine reads its inputs when a job starts and delivers its output only when the
+// job finishes; then the order is stamped done (fence) and a bell rings (irq). One mailbox's
+// orders run strictly one after another; different mailboxes can run at the same time.
+//
+// Reading order: Device (bottom of the file) -> tick() -> CpDecode (the order the foreman is
+// reading) -> EngineJob (the order a machine is working on) -> TickContext (what a tick may
+// touch outside the device).
+// =============================================================================
+
 namespace tickrt {
 
 // Everything outside the device that one device tick may touch.
@@ -57,6 +126,8 @@ struct CpDecode {
   int engine_index = -1;  // DMA engine reserved at selection, -1 otherwise
 };
 
+// A hardware queue runs one command at a time: the command processor picks the next packet of a
+// queue only after the previous one has completed. Different queues run side by side.
 struct QueueState {
   bool in_flight = false;  // a command of this queue is being decoded or executed
 };
