@@ -1,3 +1,9 @@
+// Tests for the trace layer (trace/trace.h, trace/chrome_export.h).
+// They prove that TraceLog keeps events in order, truncates correctly and hashes every field,
+// and that toChromeTraceJson writes valid JSON with the right pids, tids, thread names, time
+// units and escaping. The JSON is parsed back with nlohmann::json to check it.
+// Run only these: ./build/tickrt_tests --gtest_filter='TraceLog.*:ChromeExport.*'
+
 #include <gtest/gtest.h>
 
 #include <functional>
