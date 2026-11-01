@@ -30,9 +30,10 @@
 //  │           │ every line ok                                            │
 //  │  ┌────────▼─────────┐  cppEquivalent   ┌───────────────────────┐     │
 //  │  │ Program          ├─────────────────►│ one line of C++ per   │     │
-//  │  │ instructions     │                  │ instruction, shown    │     │
-//  │  │ + name table     │                  │ next to the script    │     │
-//  │  └────────┬─────────┘                  └───────────────────────┘     │
+//  │  │ instructions     │                  │ instruction, for the  │     │
+//  │  │ + name table     │                  │ GUI to show next to   │     │
+//  │  └────────┬─────────┘                  │ the script (planned)  │     │
+//  │           │                            └───────────────────────┘     │
 //  │  ┌────────▼─────────┐                                                │
 //  │  │ script driver    │  runs the instructions in order as the host    │
 //  │  │ (planned)        │  clock ticks, through the runtime C API        │
@@ -63,12 +64,13 @@
 //                 program or a script run by the script driver.
 //   runtime/      Turns each call into command packets and keeps the bookkeeping
 //                 (streams, events, allocations). It reaches the device only
-//                 through hw/.
+//                 through hw/. (Planned: on main it is still a skeleton.)
 //   hw/           The contract between host and device: rings in host memory and
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
 //   kernels/      The math a compute engine runs (relu, matmul ...).
-//   trace/, gui/  Observers. They never change simulation state.
+//   trace/, gui/  Observers. They never change simulation state. (The gui/
+//                 panels are planned: on main it is only a docking shell.)
 //
 // This file: the data side of the script layer. parseScript turns the text of a
 // .tks script into a Program (a list of Instructions plus a table of the names the
