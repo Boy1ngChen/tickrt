@@ -58,7 +58,7 @@
 //  │      │                ▼                                                                  │
 //  │      │             toChromeTraceJson()                                                   │
 //  │      │             chrome_export.h: one JSON text, open it in ui.perfetto.dev            │
-//  └──────┬────────────────────────────────────────────────────────────────────────────────────┘
+//  └──────┬───────────────────────────────────────────────────────────────────────────────────┘
 //         │ events(): the timeline panel (planned)
 //  ┌──────▼───────────────────────────────────────────────────────────────┐
 //  │ gui/  a docking shell today. Planned: show the log and the machine   │
