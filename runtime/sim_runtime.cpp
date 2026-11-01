@@ -47,6 +47,10 @@ simEvent_t eventHandle(int id) { return reinterpret_cast<simEvent_t>(static_cast
 HostOp status(const HostContext& ctx, simError_t e) { return {.error = e, .cost_cycles = ctx.config.device.host_api_cycles}; }
 HostOp invalid(const HostContext& ctx) { return status(ctx, simErrorInvalidValue); }
 
+// The sticky error of the current device, for calls that do not go through a Runtime method that
+// checks it (spec section 11: after a device fault every call returns the error).
+simError_t stickyGate(const Runtime& rt, const HostContext& ctx) { return rt.deviceError(ctx, rt.currentDevice()); }
+
 // One public call: exactly one runDirect on the current machine.
 simError_t direct(std::string_view name, const std::function<HostOp(Runtime&, HostContext&)>& f) {
   Machine& m = tickrt::currentMachine();
@@ -104,6 +108,7 @@ const char* simGetErrorString(simError_t e) {
 
 simError_t simGetDeviceCount(int* n) {
   return direct("simGetDeviceCount", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
     if (n == nullptr) return invalid(ctx);
     *n = rt.deviceCount();
     return status(ctx, simSuccess);
@@ -111,11 +116,15 @@ simError_t simGetDeviceCount(int* n) {
 }
 
 simError_t simSetDevice(int d) {
-  return direct("simSetDevice", [&](Runtime& rt, HostContext& ctx) { return status(ctx, rt.setDevice(d)); });
+  return direct("simSetDevice", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
+    return status(ctx, rt.setDevice(d));
+  });
 }
 
 simError_t simGetDevice(int* d) {
   return direct("simGetDevice", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
     if (d == nullptr) return invalid(ctx);
     *d = rt.currentDevice();
     return status(ctx, simSuccess);
@@ -170,12 +179,14 @@ simError_t simHostRead(void* dst, const void* src_host, size_t n) {
 
 simError_t simMemcpyAsync(void* dst, const void* src, size_t n, simMemcpyKind k, simStream_t s) {
   return direct("simMemcpyAsync", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
     return memcpyOp(rt, ctx, dst, src, n, k, streamId(rt, s));
   });
 }
 
 simError_t simMemcpy(void* dst, const void* src, size_t n, simMemcpyKind k) {
   return direct("simMemcpy", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
     const int stream = streamId(rt, nullptr);
     HostOp op = memcpyOp(rt, ctx, dst, src, n, k, stream);
     if (op.retry || op.error != simSuccess) return op;
@@ -257,7 +268,8 @@ simError_t simEventElapsedTime(float* ms, simEvent_t start, simEvent_t end) {
 }
 
 simError_t simGetKernel(simKernel_t* k, const char* name) {
-  return direct("simGetKernel", [&](Runtime&, HostContext& ctx) {
+  return direct("simGetKernel", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
     if (k == nullptr || name == nullptr) return invalid(ctx);
     const auto id = ctx.kernels.find(name);
     if (!id) return invalid(ctx);
@@ -268,6 +280,7 @@ simError_t simGetKernel(simKernel_t* k, const char* name) {
 
 simError_t simLaunchKernel(simKernel_t k, simDim3 grid, const uint64_t* args, uint32_t num_args, simStream_t s) {
   return direct("simLaunchKernel", [&](Runtime& rt, HostContext& ctx) {
+    if (const simError_t e = stickyGate(rt, ctx); e != simSuccess) return status(ctx, e);
     if (grid.x == 0 || grid.y == 0 || grid.z == 0) return invalid(ctx);
     // Checked after each multiplication, so the 64-bit product never wraps.
     uint64_t blocks = grid.x;

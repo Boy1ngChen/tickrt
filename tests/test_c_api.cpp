@@ -137,6 +137,28 @@ TEST(CApi, DeviceErrorDoesNotHang) {
   EXPECT_EQ(simFree(x), simErrorIllegalAddress);
 }
 
+TEST(CApi, QueriesReturnStickyError) {
+  Machine m;
+  ScopedCurrentMachine g(m);
+  void* x = nullptr;
+  ASSERT_EQ(simMalloc(&x, 4096), simSuccess);
+  const uint64_t args[] = {makeDeviceAddr(0, 8 * kMiB - 4), word(x), 1024};
+  ASSERT_EQ(simLaunchKernel(kernel("relu"), {4, 1, 1}, args, 3, nullptr), simSuccess);
+  ASSERT_EQ(simDeviceSynchronize(), simErrorIllegalAddress);
+  int n = 0, d = 0;
+  simKernel_t k = 0;
+  simStream_t s = nullptr;
+  simEvent_t e = nullptr;
+  EXPECT_EQ(simGetDeviceCount(&n), simErrorIllegalAddress);
+  EXPECT_EQ(simGetDevice(&d), simErrorIllegalAddress);
+  EXPECT_EQ(simSetDevice(0), simErrorIllegalAddress);
+  EXPECT_EQ(simGetKernel(&k, "relu"), simErrorIllegalAddress);
+  EXPECT_EQ(simStreamCreate(&s), simErrorIllegalAddress);
+  EXPECT_EQ(simEventCreate(&e), simErrorIllegalAddress);
+  EXPECT_EQ(simStreamQuery(nullptr), simErrorIllegalAddress);
+  EXPECT_EQ(simMemcpyAsync(x, x, 64, simMemcpyDefault, nullptr), simErrorIllegalAddress);
+}
+
 TEST(CApi, ErrorStrings) {
   EXPECT_STREQ(simGetErrorString(simErrorMemoryAllocation), "simErrorMemoryAllocation: out of memory");
   const std::vector<std::pair<simError_t, std::string>> names = {
@@ -182,7 +204,9 @@ TEST(CApi, LaunchValidation) {
 }
 
 TEST(CApi, OneApiEventPerCall) {
-  Machine m;
+  MachineConfig cfg;
+  cfg.device.host_launch_cycles = 1;  // so the relu is still running when simFree is called
+  Machine m(cfg);
   ScopedCurrentMachine g(m);
   void* x = nullptr;
   ASSERT_EQ(simMalloc(&x, 4096), simSuccess);
@@ -212,8 +236,14 @@ TEST(CApi, OneApiEventPerCall) {
     EXPECT_EQ(m.cycle(), t + 500);  // a failed call still costs host_api_cycles
   });
   ASSERT_EQ(simLaunchKernel(relu, {4, 1, 1}, args, 3, s), simSuccess);
+  ASSERT_EQ(simStreamQuery(s), simErrorNotReady);
+  const uint64_t free_called = m.cycle();
   expectOne("simFree", [&] { EXPECT_EQ(simFree(x), simSuccess); });
   EXPECT_EQ(countApi(m, "simDeviceSynchronize"), 0u);
+  // The free retried until the relu completed; its one HostApi event is at the successful retry.
+  const TraceEvent& free_event = *std::find_if(m.trace().events().rbegin(), m.trace().events().rend(),
+                                               [](const TraceEvent& ev) { return ev.name == "simFree"; });
+  EXPECT_GT(free_event.cycle, free_called + 1000);
   expectOne("simStreamQuery", [&] { EXPECT_EQ(simStreamQuery(s), simSuccess); });
   simEvent_t e = nullptr;
   ASSERT_EQ(simEventCreate(&e), simSuccess);
