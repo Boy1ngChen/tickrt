@@ -30,8 +30,9 @@
 //         │                                                      │     raise irq
 //  ┌──────▼──────────────────────────────────────────────────────┴────────┐
 //  │ sim/  Device                                          device memory  │
-//  │   command processor ──(4) Launch──────► compute engine               │
-//  │                     ──(4) Copy, Fill──► DMA engines                  │
+//  │   command processor ──(4) Launch──────► compute engine ─► kernels/ ▼ │
+//  │   (or does Signal/  ──(4) Copy, Fill──► DMA engines                  │
+//  │    Wait/Nop itself)                                                  │
 //  └───────────────────────────────────────────┬────────▲─────────────────┘
 //   (4a) at dispatch: find the kernel by       │        │ (4b) at completion: the
 //        id, price it with cost(), call        │        │      held writes land in

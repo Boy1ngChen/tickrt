@@ -25,8 +25,9 @@
 //         │                                                      │     raise irq
 //  ┌──────▼──────────────────────────────────────────────────────┴────────┐
 //  │ sim/  Device                                          device memory  │
-//  │   command processor ──(4) Launch──────► compute engine               │
-//  │                     ──(4) Copy, Fill──► DMA engines                  │
+//  │   command processor ──(4) Launch──────► compute engine ─► kernels/ ▼ │
+//  │   (or does Signal/  ──(4) Copy, Fill──► DMA engines                  │
+//  │    Wait/Nop itself)                                                  │
 //  └───────────────────────────────────────────┬────────▲─────────────────┘
 //   (4a) at dispatch: find the kernel by       │        │ (4b) at completion: the
 //        id, price it with cost(), call        │        │      held writes land in
@@ -95,7 +96,8 @@ std::vector<float> biasAdd(std::span<const float> x, std::span<const float> bias
 std::vector<float> relu(std::span<const float> x);
 // a is M x K, b is K x N, the result is M x N.
 std::vector<float> matmul(std::span<const float> a, std::span<const float> b, size_t M, size_t N, size_t K);
-// Row-wise softmax of a rows x cols matrix: each row becomes positive numbers that sum to 1.
+// Row-wise softmax of a rows x cols matrix: each row becomes numbers in [0, 1] that sum to 1
+// (up to float rounding).
 // Subtracts each row's max first for stability, so exp() never overflows.
 std::vector<float> softmax(std::span<const float> x, size_t rows, size_t cols);
 
