@@ -1,0 +1,26 @@
+# two_streams.tks: two independent batches on two streams overlap copy and compute.
+# Each batch is 64 KiB (16384 floats), so one H2D copy takes 5096 cycles: longer than
+# the 3000-cycle host cost of the next call. While s2's H2D copy still occupies the
+# DMA engine, s1's relu already runs on the compute engine.
+# In the GUI or Perfetto: the gpu0 Compute track (relu a) overlaps the Dma track (H2D b).
+
+host   ha, 65536, rand
+host   hb, 65536, rand
+host   ra, 65536
+host   rb, 65536
+alloc  da, 65536
+alloc  db, 65536
+stream s1
+stream s2
+
+# Submitted interleaved, so each engine always has the other stream's work queued.
+copy   da <- ha, s1
+copy   db <- hb, s2
+launch relu(da, da, 16384), s1
+launch relu(db, db, 16384), s2
+copy   ra <- da, s1
+copy   rb <- db, s2
+sync   device
+
+check  ra == relu_ref(ha)
+check  rb == relu_ref(hb)
