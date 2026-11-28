@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="TickRT logo">
+  <defs>
+    <mask id="birdCut">
+      <rect width="256" height="256" fill="#fff"/>
+      <circle cx="112" cy="84" r="6" fill="#000"/>
+      <path d="M58 148 C68 126, 94 118, 114 128 C100 132, 86 144, 78 164 C70 162, 62 156, 58 148 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#birdCut)">
+    <path fill="#157A67" d="
+      M 110 56
+      C 96 52, 78 46, 62 54
+      C 72 60, 74 68, 70 76
+      C 54 96, 46 124, 44 156
+      L 34 214
+      C 33 220, 39 224, 45 221
+      L 82 198
+      C 108 182, 128 158, 134 128
+      C 138 112, 138 102, 136 94
+      L 164 87
+      C 167 86, 167 82, 164 81
+      L 134 73
+      C 130 62, 121 58, 110 56 Z"/>
+  </g>
+  <path fill="#E89824" d="M 105 56 C 93 52, 78 48, 65 54 C 75 59, 82 63, 94 64 C 99 64, 104 61, 105 56 Z"/>
+  <rect x="174" y="42" width="44" height="30" rx="7" fill="#157A67"/>
+  <rect x="184" y="82" width="44" height="30" rx="7" fill="#E89824"/>
+  <rect x="174" y="122" width="44" height="30" rx="7" fill="#157A67"/>
+  <rect x="174" y="162" width="44" height="30" rx="7" fill="#157A67"/>
+</svg>

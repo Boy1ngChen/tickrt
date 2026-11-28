@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/tickrt-logo.png" width="360" alt="TickRT: a green woodpecker peeking out of a wooden clock with a leaf-shaped pendulum">
+  <img src="assets/tickrt-logo.svg" width="220" alt="TickRT: a minimalist woodpecker tapping a column of GPU command blocks">
 </p>
 
 <p align="center"><strong>A GPU runtime simulator, one tick at a time.</strong></p>
@@ -75,4 +75,4 @@ Debug builds enable AddressSanitizer and UndefinedBehaviorSanitizer. The suite c
 - [Hello](examples/hello.cpp): a complete copy, compute and readback program.
 - [C API](runtime/sim_runtime.h): the interface used by host programs.
 
-The woodland clock and its woodpecker mark the idea behind the name: a small machine whose work unfolds one tick at a time.
+The woodpecker and its column of command blocks mark the idea behind the name: a small machine whose work advances one tick at a time.
