@@ -92,8 +92,8 @@ void App::frame() {
   panel("Streams", [&] { drawStreamsPanel(session); });
   panel("Registers", [&] { drawRegistersPanel(session); });
   panel("Device memory", [&] { drawMemoryPanel(session); });
-  for (auto name : {"Timeline", "Log"})
-    panel(name, [] {});
+  panel("Timeline", [&] { drawTimelinePanel(session); });
+  panel("Log", [] {});
 }
 
 }  // namespace tickrt::gui
