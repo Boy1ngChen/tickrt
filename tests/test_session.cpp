@@ -257,7 +257,10 @@ TEST(SimSession, AlreadyDueDecodeStillAdvances) {
   cfg.device.cp_decode_cycles = 0;
   SimSession session(cfg);
   ASSERT_FALSE(session.loadScript(example("hello.tks")));
-  while (session.script()->pc() < 4) session.stepLine();
+  for (size_t pc = 1; pc <= 4; ++pc) {
+    session.stepLine();
+    ASSERT_EQ(session.script()->pc(), pc);
+  }
   const auto before = session.machine().cycle();
   ASSERT_LT(session.machine().nextEventCycle(), before);
   session.stepEvent();
