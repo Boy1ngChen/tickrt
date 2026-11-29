@@ -49,6 +49,9 @@ class SimSession {
   void stepCycle();
   void stepEvent();
   void stepLine();
+  void seek(uint64_t cycle);
+  void rewindCycle();
+  void rewindEvent();
 
   const Machine& machine() const { return machine_; }
   const ScriptDriver* script() const;

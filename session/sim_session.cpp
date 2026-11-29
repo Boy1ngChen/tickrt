@@ -68,4 +68,30 @@ void SimSession::stepLine() {
   }
 }
 
+void SimSession::seek(uint64_t cycle) {
+  if (cycle < machine_.cycle()) {
+    snapshots_.discardAfter(cycle);
+    const Snapshot& snapshot = snapshots_.latestAtOrBefore(cycle);
+    restoreSnapshot(machine_, snapshot);
+    snapshots_.resyncAfter(snapshot.cycle);
+  }
+  advance(cycle);
+}
+
+void SimSession::rewindCycle() {
+  if (machine_.cycle() > 0) seek(machine_.cycle() - 1);
+}
+
+void SimSession::rewindEvent() {
+  if (machine_.cycle() == 0) return;
+  const auto& events = machine_.trace().events();
+  for (auto it = events.rbegin(); it != events.rend(); ++it) {
+    if (it->cycle < machine_.cycle() - 1) {
+      seek(it->cycle + 1);
+      return;
+    }
+  }
+  seek(0);
+}
+
 }  // namespace tickrt

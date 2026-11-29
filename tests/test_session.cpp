@@ -1,6 +1,7 @@
 // The session layer saves exact cycle boundaries and replays the same machine and trace.
 // Run this file alone with: ctest --test-dir build -R 'SnapshotStore|SimSession'
 #include <gtest/gtest.h>
+#include <utility>
 
 #include "script/run.h"
 #include "session/sim_session.h"
@@ -125,6 +126,52 @@ TEST(SimSession, CycleAndEventAgreeAcrossCaptureBoundary) {
   EXPECT_EQ(events.script()->pc(), 0u);
   EXPECT_EQ(events.machine().trace().size(), 0u);
   EXPECT_EQ(events.source(), hello);
+}
+
+TEST(SimSession, RewindEqualsDirect) {
+  const auto two_streams = example("two_streams.tks");
+  for (auto [n, k] : {std::pair{777ull, 1ull}, {4000, 3000}, {10, 20000}}) {
+    SCOPED_TRACE(n);
+    SimSession a, b;
+    ASSERT_FALSE(a.loadScript(two_streams));
+    ASSERT_FALSE(b.loadScript(two_streams));
+    a.seek(n);
+    b.seek(n + k);
+    ASSERT_EQ(b.machine().cycle(), n + k);
+    b.seek(n);
+    ASSERT_EQ(a.machine().cycle(), n);
+    EXPECT_EQ(a.machine().cycle(), b.machine().cycle());
+    EXPECT_EQ(a.machine().stateHash(), b.machine().stateHash());
+    EXPECT_EQ(a.machine().trace().hash(), b.machine().trace().hash());
+  }
+}
+
+TEST(SimSession, RewindAtZeroIsNoop) {
+  SimSession session;
+  ASSERT_FALSE(session.loadScript(example("hello.tks")));
+  const auto initial = session.machine().stateHash();
+  session.rewindCycle();
+  session.rewindEvent();
+  EXPECT_EQ(session.machine().cycle(), 0u);
+  EXPECT_EQ(session.machine().stateHash(), initial);
+  session.stepCycle();
+  session.rewindCycle();
+  EXPECT_EQ(session.machine().stateHash(), initial);
+}
+
+TEST(SimSession, RewindEventGoesToPreviousEvent) {
+  SimSession session;
+  ASSERT_FALSE(session.loadScript(example("hello.tks")));
+  session.stepEvent();
+  const auto c1 = session.machine().cycle();
+  const auto first_hash = session.machine().stateHash();
+  session.stepEvent();
+  ASSERT_GT(session.machine().cycle(), c1);
+  session.rewindEvent();
+  EXPECT_EQ(session.machine().cycle(), c1);
+  EXPECT_EQ(session.machine().stateHash(), first_hash);
+  session.rewindEvent();
+  EXPECT_EQ(session.machine().cycle(), 0u);
 }
 
 }  // namespace
