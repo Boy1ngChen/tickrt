@@ -1,0 +1,39 @@
+# A two-layer MLP classifies a batch of eight 784-float inputs into ten classes.
+# In Streams, follow the weight uploads on s1 and the input on s2. In Timeline,
+# the six kernels on s2 run after the weights_ready event. Script shows the check.
+
+host   xh, 8*784*4, rand
+host   w1h, 784*128*4, rand
+host   b1h, 128*4, rand
+host   w2h, 128*10*4, rand
+host   b2h, 10*4, rand
+host   yh, 8*10*4
+
+alloc  x, 8*784*4
+alloc  w1, 784*128*4
+alloc  b1, 128*4
+alloc  w2, 128*10*4
+alloc  b2, 10*4
+alloc  hidden, 8*128*4
+alloc  y, 8*10*4
+stream s1
+stream s2
+event  weights_ready
+
+copy   w1 <- w1h, s1
+copy   x <- xh, s2
+copy   b1 <- b1h, s1
+copy   w2 <- w2h, s1
+copy   b2 <- b2h, s1
+record weights_ready, s1
+wait   s2, weights_ready
+
+launch matmul(x, w1, hidden, 8, 128, 784), s2
+launch bias_add(hidden, b1, hidden, 8, 128), s2
+launch relu(hidden, hidden, 1024), s2
+launch matmul(hidden, w2, y, 8, 10, 128), s2
+launch bias_add(y, b2, y, 8, 10), s2
+launch softmax(y, y, 8, 10), s2
+copy   yh <- y, s2
+sync   s2
+check  yh == softmax_ref(bias_add_ref(matmul_ref(relu_ref(bias_add_ref(matmul_ref(xh, w1h, 8, 128, 784), b1h, 8, 128)), w2h, 8, 10, 128), b2h, 8, 10), 8, 10)
