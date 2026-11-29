@@ -59,6 +59,7 @@ App::App(Fonts fonts, std::string examples_dir) : fonts(fonts) {
 
 bool App::loadFile(const std::string& path) {
   session.setRunning(false);
+  cycle_budget = 0.0;
   step_check_cursor.reset();
   auto source = readScriptFile(path);
   if (!source) {
@@ -73,6 +74,7 @@ bool App::loadFile(const std::string& path) {
 
 bool App::loadEditor() {
   session.setRunning(false);
+  cycle_budget = 0.0;
   step_check_cursor.reset();
   load_error = session.loadScript(editor);
   editing = load_error.has_value();
@@ -123,7 +125,25 @@ bool App::checksPassed() const {
 }
 
 void App::frame() {
-  session.frame(1u << (speed - 1));
+  if (session.mode() == RunMode::Running) {
+    const int notch = std::clamp(speed, 1, 10);
+    if (notch <= 9) {
+      constexpr double kCyclesPerSec[] = {
+          400.0, 1200.0, 3600.0, 10000.0, 30000.0, 100000.0, 300000.0, 1000000.0, 5000000.0};
+      const double dt = std::clamp<double>(ImGui::GetIO().DeltaTime, 0.0, 0.1);
+      cycle_budget += dt * kCyclesPerSec[notch - 1];
+      const uint64_t whole = static_cast<uint64_t>(cycle_budget);
+      if (whole > 0) {
+        cycle_budget -= static_cast<double>(whole);
+        session.frameCycles(whole);
+      }
+    } else {
+      cycle_budget = 0.0;
+      session.frame(512);
+    }
+  } else {
+    cycle_budget = 0.0;
+  }
   dockLayout();
   panel("Toolbar", [&] { drawToolbar(*this, session); });
   panel("Script", [&] { drawScriptPanel(*this, session); });

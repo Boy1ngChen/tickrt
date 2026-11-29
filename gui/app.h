@@ -52,7 +52,8 @@ class App {
 
   Fonts fonts;
   SimSession session;
-  int speed = 5;
+  int speed = 3;
+  double cycle_budget = 0.0;
   bool editing = true;
   std::optional<size_t> step_check_cursor;
   std::string editor;

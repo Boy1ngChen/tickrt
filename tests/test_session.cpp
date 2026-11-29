@@ -252,6 +252,29 @@ TEST(SimSession, FrameStopsWhenFailed) {
   EXPECT_EQ(session.script()->status(), HostStatus::Failed);
 }
 
+TEST(SimSession, FrameCyclesAdvancesSmoothlyAndStopsAtFinish) {
+  SimSession direct, paced;
+  const std::string src = example("hello.tks");
+  ASSERT_FALSE(direct.loadScript(src));
+  ASSERT_FALSE(paced.loadScript(src));
+  direct.setRunning(true);
+  direct.frame(1000000);
+  const uint64_t end_cycle = direct.machine().cycle();
+
+  paced.frameCycles(500);
+  EXPECT_EQ(paced.machine().cycle(), 0u);
+  paced.setRunning(true);
+  paced.frameCycles(300);
+  EXPECT_EQ(paced.machine().cycle(), 300u);
+  EXPECT_EQ(paced.snapshotCycles(), (std::vector<uint64_t>{256}));
+  EXPECT_EQ(paced.mode(), RunMode::Running);
+  paced.frameCycles(1000000);
+  EXPECT_EQ(paced.mode(), RunMode::Paused);
+  EXPECT_EQ(paced.script()->status(), HostStatus::Finished);
+  EXPECT_EQ(paced.machine().cycle(), end_cycle);
+  EXPECT_EQ(paced.machine().stateHash(), direct.machine().stateHash());
+}
+
 TEST(SimSession, AlreadyDueDecodeStillAdvances) {
   MachineConfig cfg;
   cfg.device.cp_decode_cycles = 0;

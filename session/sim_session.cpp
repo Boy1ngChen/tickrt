@@ -111,6 +111,28 @@ void SimSession::frame(uint32_t events_per_frame) {
   if (!scriptActive()) mode_ = RunMode::Paused;
 }
 
+void SimSession::frameCycles(uint64_t cycles) {
+  if (mode_ == RunMode::Paused) return;
+  if (!scriptActive()) {
+    mode_ = RunMode::Paused;
+    return;
+  }
+  const uint64_t target = addSaturating(machine_.cycle(), cycles);
+  while (scriptActive() && machine_.cycle() < target) {
+    const uint64_t next = std::max(machine_.cycle(), machine_.nextEventCycle());
+    if (next == kNever) {
+      mode_ = RunMode::Paused;
+      return;
+    }
+    if (next >= target) {
+      advance(target);
+      return;
+    }
+    advance(next + 1);
+  }
+  if (!scriptActive()) mode_ = RunMode::Paused;
+}
+
 void SimSession::setFastMode(bool on) {
   if (fast_ && !on) snapshots_.resyncAfter(machine_.cycle());
   fast_ = on;

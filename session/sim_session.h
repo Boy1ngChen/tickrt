@@ -57,6 +57,7 @@ class SimSession {
   void setRunning(bool on);
   RunMode mode() const { return mode_; }
   void frame(uint32_t events_per_frame);
+  void frameCycles(uint64_t cycles);
   void setFastMode(bool on);
   bool fastMode() const { return fast_; }
 
