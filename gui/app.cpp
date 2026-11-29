@@ -89,7 +89,10 @@ void App::frame() {
   panel("Toolbar", [&] { drawToolbar(*this, session); });
   panel("Script", [&] { drawScriptPanel(*this, session); });
   panel("Datapath", [&] { drawDatapathPanel(session); });
-  for (auto name : {"Streams", "Registers", "Device memory", "Timeline", "Log"})
+  panel("Streams", [&] { drawStreamsPanel(session); });
+  panel("Registers", [&] { drawRegistersPanel(session); });
+  panel("Device memory", [&] { drawMemoryPanel(session); });
+  for (auto name : {"Timeline", "Log"})
     panel(name, [] {});
 }
 

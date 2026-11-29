@@ -74,6 +74,7 @@ set_tests_properties(cli_hello PROPERTIES TIMEOUT 60)
 if(TICKRT_BUILD_GUI)
   add_executable(tickrt_gui gui/main.cpp gui/fonts.cpp gui/app.cpp
     gui/panels/toolbar.cpp gui/panels/script_panel.cpp gui/panels/datapath_panel.cpp
+    gui/panels/state_panels.cpp
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp)
   target_compile_definitions(tickrt_gui PRIVATE TICKRT_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
   target_link_libraries(tickrt_gui PRIVATE tickrt_core tickrt_imgui)
