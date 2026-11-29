@@ -41,7 +41,7 @@
 //  │  │    HostDriver  ◄── you are here       │   └─────────────────────┘ │
 //  │  │    HostContext = what it may touch    │                           │
 //  │  └───────────────────────────────────────┘                           │
-//  │  A script (GUI mode, planned) plugs in here: its driver implements   │
+//  │  A script (GUI or CLI mode) plugs in here: ScriptDriver implements   │
 //  │  HostDriver and the Machine calls it once per cycle, like hardware.  │
 //  │  Direct mode (examples/) uses no HostDriver: runDirect() makes each  │
 //  │  call and then steps the Machine from outside.                       │
@@ -51,12 +51,12 @@
 //  └──────────────────────────────────────────────────────────────────────┘
 //   kernels/ ── beside the compute engine: the math it runs (relu, matmul ...).
 //   trace/ ◄── every box records what it does.
-//   gui/   ── shows state and trace; its only writes are run, step and rewind (panels planned).
+//   gui/   ── shows state and trace; its only writes are run, step and rewind.
 //
 // What each layer does:
 //   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
-//                 call the C API directly; script/ parses the examples/*.tks scripts
-//                 (running them is planned).
+//                 call the C API directly; script/ parses and runs the examples/*.tks
+//                 scripts.
 //   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
 //                 allocations. Copies, fills, launches and event records/waits
 //                 become command packets, sent to the device only through hw/.
@@ -68,7 +68,7 @@
 //   gui/          Draws the state and the trace; it never changes them directly.
 //
 // This file: the interface a host program implements so the Machine can run it one cycle at a
-// time, which is what makes snapshots and rewind possible: the script driver (planned), later a
+// time, which is what makes snapshots and rewind possible: ScriptDriver (script/driver.h), later a
 // mini framework or a trace replayer. A plain C++ program in direct mode does not use it.
 //
 // Intuition: the host program is treated like one more piece of hardware on the clock. Each

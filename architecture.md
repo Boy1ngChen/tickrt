@@ -2,11 +2,11 @@
 
 TickRT is an executable model of a GPU runtime: a small machine in which a host program submits work, queues impose ordering, engines consume virtual time, and memory changes become visible at defined completion points. Its purpose is to make those relationships understandable. A correct result matters, but so does being able to explain why a copy overlapped a kernel, why a stream waited, or why a missing dependency produced stale data. The existing [hello program](examples/hello.cpp), [device execution](sim/device.cpp) and [dependency tests](tests/test_runtime_events.cpp) make these questions concrete.
 
-The design spec imagines a Ripes-style workbench for GPU computing: follow a line of host code into a command ring, watch the engines work, stop at a cycle, inspect memory and registers, and move backward to understand what happened. The same machine would eventually train a small ResNet on shapes or handwritten digits, then recognize a drawing made in its GUI. With two simulated GPUs, it would expose how gradient communication overlaps computation, consumes shared resources and changes the training step. Those are concrete experiences to build toward, described in the external TickRT design spec, `2026-10-27-tickrt-design.md`, whose location is recorded in the project notes. They are not all implemented: the script executor, simulation session, inspection panels, training framework and interconnect remain future layers in this tree.
+The design spec imagines a Ripes-style workbench for GPU computing: follow a line of host code into a command ring, watch the engines work, stop at a cycle, inspect memory and registers, and move backward to understand what happened. The same machine would eventually train a small ResNet on shapes or handwritten digits, then recognize a drawing made in its GUI. With two simulated GPUs, it would expose how gradient communication overlaps computation, consumes shared resources and changes the training step. Those are concrete experiences to build toward, described in the external TickRT design spec, `2026-10-27-tickrt-design.md`, whose location is recorded in the project notes. Phase 1 now implements the single-GPU interactive workbench: the script driver, simulation session with snapshot-based rewind, read-only view builders and docked GUI panels, CLI runner, and six runnable examples. The training framework, drawing-board inference, multi-GPU interconnect, SM resource pool and trace replay remain future layers.
 
-The central choice is to model **causality explicitly**. Numerical kernels execute on the CPU, while a separate clock determines when simulated hardware starts and finishes work. Commands cross a visible runtime/device boundary, and the state required to continue execution can be copied. These choices connect the current runtime to the intended teaching interface. [Kernel dispatch](sim/device.cpp), [timing model](sim/timing.cpp), [machine state](sim/machine.h).
+The central choice is to model **causality explicitly**. Numerical kernels execute on the CPU, while a separate clock determines when simulated hardware starts and finishes work. Commands cross a visible runtime/device boundary, and the state required to continue execution can be copied. These choices connect the runtime directly to the interactive teaching interface. [Kernel dispatch](sim/device.cpp), [timing model](sim/timing.cpp), [machine state](sim/machine.h).
 
-The layers answer successive questions: `runtime/` turns application intent into ordered work; `hw/` makes the host/device boundary explicit; `sim/` and `kernels/` determine what happens and when; `trace/` preserves the evidence. Script execution, session control and the GUI are intended to make that machine explorable. The account below follows a result through these layers, then explains the clock and state ownership that let the whole system be inspected. The linked implementations establish the current boundaries; the spec supplies the intended experience.
+The layers answer successive questions: `runtime/` turns application intent into ordered work; `hw/` makes the host/device boundary explicit; `sim/` and `kernels/` determine what happens and when; `trace/` preserves the evidence; `script/` parses and drives `.tks` programs; `session/` paces execution, manages snapshots/rewind and builds read-only view models; and `gui/` draws those views and issues playback controls. The account below follows a result through these layers, then explains the clock and state ownership that let the whole system be inspected. The linked implementations establish the current boundaries; the spec supplies the remaining phases.
 
 ## The whole machine
 
@@ -15,8 +15,7 @@ A `Machine` owns the simulated host memory, devices and runtime, together with a
 ```text
                    HOST PROGRAM
        ordinary C++                 restorable HostDriver
-       C API + runDirect            interface exists;
-       implemented                  script executor is planned
+       C API + runDirect            ScriptDriver (.tks scripts)
                 \                   /
                  v                 v
               Runtime: allocations, streams, events, submission
@@ -38,11 +37,11 @@ A `Machine` owns the simulated host memory, devices and runtime, together with a
              Machine advances host and devices on one clock
              Trace observes runtime and device transitions
 
-       Planned session: pacing, snapshots, seek, read-only views
-       Planned GUI: controls the session and displays those views
+       Session (session/): pacing, snapshots, seek/rewind, read-only views
+       GUI (gui/): docked panels controlling the session and drawing views
 ```
 
-The diagram shows command flow, not C++ inheritance. `hw/` defines packets, register state and the host-memory layout; it is the shared protocol between runtime and device. `kernels/` supplies numerical operations and their work estimates to the compute engine. The core library contains these mechanisms without linking the GUI; the current GUI is a Dear ImGui docking shell on GLFW/OpenGL. [Hardware layout](hw/layout.cpp), [kernel registry](kernels/registry.cpp), [build targets](CMakeLists.txt), [GUI entry point](gui/main.cpp).
+The diagram shows command flow, not C++ inheritance. `hw/` defines packets, register state and the host-memory layout; it is the shared protocol between runtime and device. `kernels/` supplies numerical operations and their work estimates to the compute engine. The core library (`tickrt_core`) contains the simulator, runtime, trace, script and session layers without linking the GUI; `tickrt_gui` builds Dear ImGui panels on GLFW/OpenGL on top of `SimSession` and `session/views.h`. [Hardware layout](hw/layout.cpp), [kernel registry](kernels/registry.cpp), [session](session/sim_session.h), [views](session/views.h), [build targets](CMakeLists.txt), [GUI app](gui/app.cpp).
 
 ## Runtime and hardware: follow one result through the machine
 
@@ -145,7 +144,7 @@ Runtime methods return a `HostOp`: an error/status, modeled host cost, a wait co
 
 In direct C++ mode, `runDirect` issues the operation, advances `Machine` while spending host cost, and continues advancing until the wait is satisfied. A ring-space retry waits and reissues the uncommitted operation. Devices keep advancing during host API overhead and synchronization. Thus “asynchronous” permits overlap; it does not guarantee that a short device command is still unfinished when the API returns. [Direct adapter](runtime/current_machine.cpp), [C API retry tests](tests/test_c_api.cpp).
 
-The `HostDriver` interface provides the other scheduling boundary: the machine calls `hostTick`, and the driver reports its next possible event and can clone its own state. A future script executor can represent its program counter and pending operation as data, yield while blocked, and let the GUI regain control between advances. The interface and a test driver exist; the production script executor is not part of this tree. [Driver interface](sim/host_driver.h), [driver scheduling tests](tests/test_machine.cpp), [current script code](script/program.h).
+The `HostDriver` interface provides the other scheduling boundary: the machine calls `hostTick`, and the driver reports its next possible event and can clone its own state. `ScriptDriver` implements this interface for parsed `.tks` programs: it stores its instruction index, bindings, pending micro-op and check results as copyable state, yields while busy or waiting on device fences/rings, and matches the C API timing cycle for cycle. [Driver interface](sim/host_driver.h), [script driver](script/driver.cpp), [script program](script/program.h), [driver tests](tests/test_script_driver.cpp).
 
 ## Machine state: ownership makes replay possible
 
@@ -164,27 +163,26 @@ These boundaries are defined in [Machine](sim/machine.h), [driver](sim/host_driv
 
 The [save/restore test](tests/test_machine.cpp) saves the core, clones a driver, records trace length, runs forward, then restores all three and runs again. Final cycle, state hash and trace hash agree. `stateHash()` excludes the trace, so both hashes are checked. This demonstrates replay of the tested modeled state; it does not establish bit-identical floating-point results across different machines or numerical backends.
 
-Automatic snapshot retention and arbitrary-cycle seeking belong to the planned session layer. That layer can restore a previous snapshot and replay to the requested point, while a GUI reads the resulting state. Direct C++ execution has a firm limit here: TickRT cannot restore an external caller's stack. The design therefore ties interactive rewind to a restorable host driver. Existing hooks are the foundation, not a completed session or GUI rewind feature. [Current hooks](sim/machine.h), [current GUI](gui/main.cpp).
+Automatic snapshot retention and arbitrary-cycle seeking live in `session/`. `SnapshotStore` always keeps the initial snapshot and retains periodic checkpoints at fixed intervals (256 cycles by default, up to 64 recent entries), evicting the oldest periodic entry beyond capacity. `SimSession` splits every forward advance across capture boundaries so snapshots land at exact interval multiples even under event skipping, and pauses capture in fast mode until resumed. Seeking backward restores the nearest retained snapshot, clones its driver, truncates `TraceLog`, and replays to the requested cycle. Direct C++ execution still has a firm limit: TickRT cannot restore an external caller's stack, so interactive rewind belongs to restorable host drivers. [Snapshot store](session/snapshot_store.cpp), [simulation session](session/sim_session.cpp), [session tests](tests/test_session.cpp).
 
 ## Trace and errors: make causes observable
 
 The runtime records allocation, packet submission and doorbell events; devices record command decoding, engine intervals, fences, semaphore updates and faults; host interrupt service records its response. A task ID follows a submitted command into device events, while submission/task records retain its stream and queue association. This lets a reader follow a cause across layers rather than see unrelated messages. The [trace-sequence tests](tests/test_runtime_core.cpp) assert that progression and its identifiers against the [runtime](runtime/runtime.cpp) and [device](sim/device.cpp) implementations.
 
-The log preserves insertion order and supports truncation and hashing. `toChromeTraceJson` exports component lanes and converts cycles to microseconds for Chrome Trace/Perfetto-compatible viewing. An API trace interval records modeled host cost; it is not a wall-clock measurement or the entire time subsequently spent waiting for a dependency. Trace export is available as a library function, while the current CLI only prints usage. [Trace log](trace/trace.cpp), [exporter](trace/chrome_export.cpp), [API tracing](runtime/current_machine.cpp), [CLI](cli/main.cpp).
+The log preserves insertion order and supports truncation and hashing. `toChromeTraceJson` exports component lanes and converts cycles to microseconds for Chrome Trace/Perfetto-compatible viewing. An API trace interval records modeled host cost; it is not a wall-clock measurement or the entire time subsequently spent waiting for a dependency. `tickrt_cli run FILE [--trace OUT]` runs a `.tks` script to completion, reports check outcomes and final cycle, and exports Perfetto JSON when requested; the GUI Timeline and Log panels read `TraceLog` directly through `session/views.h`. [Trace log](trace/trace.cpp), [exporter](trace/chrome_export.cpp), [API tracing](runtime/current_machine.cpp), [CLI](cli/main.cpp), [timeline view](session/views.cpp).
 
 Errors also cross defined boundaries. The runtime checks API arguments such as handles, address spaces and copy ranges before submission; faults discovered during device execution follow a separate path. A device fault halts that device and raises its interrupt; the runtime exposes a sticky per-device error. Wait evaluation recognizes a halted device so the caller can report the fault instead of waiting forever for its fence. If a direct-mode condition remains unsatisfied and the machine has no next event, the adapter returns `simErrorHang`. These outcomes are distinct from successful completion. [Fault handling](sim/device.cpp), [runtime errors](runtime/runtime.cpp), [wait evaluation](runtime/host_op.cpp), [direct adapter](runtime/current_machine.cpp), [error tests](tests/test_c_api.cpp).
 
 ## Where the architecture is headed
 
-The existing tree implements the machine, hardware protocol, numerical kernels, runtime/C API, trace export, script parsing/static checks and equivalent C++ text. It can execute the direct hello workload. The frontend remains a docking shell, and parsing a script does not execute it. [Hello](examples/hello.cpp), [parser](script/parser.cpp), [C++ text](script/cpp_equivalent.cpp), [GUI](gui/main.cpp), [CLI](cli/main.cpp).
+Phase 1 is complete in this tree: the machine, hardware protocol, numerical kernels, runtime/C API, trace export, script parser and driver, `tickrt_cli`, `SimSession` with snapshots and rewind, read-only view builders, docked GUI panels, and six `.tks` examples (hello, two-stream overlap, two-layer MLP, two stale-read bug demos, and shared-queue false dependency). [Hello](examples/hello.cpp), [script driver](script/driver.cpp), [session](session/sim_session.cpp), [views](session/views.cpp), [GUI app](gui/app.cpp), [CLI](cli/main.cpp).
 
-The external design spec extends this core through three architectural boundaries:
+The external design spec extends this foundation through two remaining architectural boundaries:
 
-- **Controllable execution:** a script host driver feeds the existing runtime; a session owns pacing, snapshots and seeking; read-only views let the GUI display actual state. The GUI sends control requests rather than implementing device behavior.
-- **Training workloads:** a small framework and its host driver translate tensor operations and training steps into runtime work, with more numerical kernels underneath. The intended training loop and drawing-board inference are future capabilities.
-- **Communication and replay:** an interconnect and shared SM-resource model add competition between compute and communication, supporting the intended collective-communication and data-parallel experiments. A later trace-replay driver may use modeled costs without numerical execution; current device dispatch always calls the kernel implementation.
+- **Training workloads (phase 2):** a small autograd framework and its host driver translate tensor operations and training steps into runtime work, with forward and backward numerical kernels underneath, plus training curves and drawing-board inference in the GUI.
+- **Communication and replay (phases 3–5):** an interconnect graph and shared SM-resource pool add competition between compute and communication, supporting collective-communication kernels and data-parallel gradient bucketing. A later trace-replay driver may use modeled costs without numerical execution; current device dispatch always calls the kernel implementation.
 
-These are design directions, not claims that the corresponding modules exist. A `Machine` can already hold multiple separately modeled devices, but peer copies, cross-device event dependencies and distributed training are not supplied by that fact. Current runtime copy/event validation restricts work to the relevant device; there is no modeled interconnect in the tree. [Machine construction](sim/machine.cpp), [runtime validation](runtime/runtime.cpp), [kernel dispatch](sim/device.cpp).
+These are future directions, not claims that the corresponding modules exist. A `Machine` can already hold multiple separately modeled devices, but peer copies, cross-device event dependencies and distributed training are not supplied by that fact. Current runtime copy/event validation restricts work to the relevant device; there is no modeled interconnect in the tree. [Machine construction](sim/machine.cpp), [runtime validation](runtime/runtime.cpp), [kernel dispatch](sim/device.cpp).
 
 ## Reading and verifying the implementation
 
@@ -194,11 +192,12 @@ For the numerical and ordering story, start with [hello.cpp](examples/hello.cpp)
 | --- | --- |
 | How are addresses, packets and register state represented? | [address helpers](sim/address.h), [packets](hw/packet.h), [register initialization](hw/regs.cpp), [host layout](hw/layout.cpp) |
 | What determines numerical results and modeled duration? | [kernel registry](kernels/registry.cpp), [reference functions](kernels/reference.cpp), [timing](sim/timing.cpp), [configuration](sim/config.h) |
-| How can a host pause without stopping device progress? | [HostOp](runtime/host_op.h), [direct adapter](runtime/current_machine.cpp), [HostDriver](sim/host_driver.h) |
-| What must survive a save/restore? | [MachineCore](sim/machine.h), [device state](sim/device.h), [paged memory](sim/paged_memory.cpp), [runtime state](runtime/runtime.h) |
-| How does source text become a checked program? | [script parser](script/parser.cpp), [program representation](script/program.h), [equivalent C++ text](script/cpp_equivalent.cpp) |
+| How can a host pause without stopping device progress? | [HostOp](runtime/host_op.h), [direct adapter](runtime/current_machine.cpp), [HostDriver](sim/host_driver.h), [ScriptDriver](script/driver.cpp) |
+| What must survive a save/restore and rewind? | [MachineCore](sim/machine.h), [device state](sim/device.h), [paged memory](sim/paged_memory.cpp), [SnapshotStore](session/snapshot_store.cpp), [SimSession](session/sim_session.cpp) |
+| How does source text become a checked, runnable program? | [script parser](script/parser.cpp), [program representation](script/program.h), [equivalent C++ text](script/cpp_equivalent.cpp), [checks](script/check.cpp) |
+| How does the GUI read state without mutating it? | [view builders](session/views.cpp), [GUI app](gui/app.cpp), [panels](gui/panels/panels.h) |
 
-The tests check the architecture at several boundaries: [kernel tests](tests/test_kernels.cpp) compare numerical output with reference calculations; [device tests](tests/test_device.cpp) check delayed visibility and engine overlap; [runtime tests](tests/test_runtime_core.cpp) and [event tests](tests/test_runtime_events.cpp) check ordering, atomic retry and dependencies; [machine tests](tests/test_machine.cpp) compare stepping, event skipping and restored replay; [trace tests](tests/test_trace.cpp) parse and inspect exported JSON. These checks support the current mechanisms, not the future GUI and training experience.
+The tests check the architecture at every boundary: [kernel tests](tests/test_kernels.cpp) compare numerical output with reference calculations; [device tests](tests/test_device.cpp) check delayed visibility and engine overlap; [runtime tests](tests/test_runtime_core.cpp) and [event tests](tests/test_runtime_events.cpp) check ordering, atomic retry and dependencies; [machine tests](tests/test_machine.cpp) compare stepping, event skipping and restored replay; [trace tests](tests/test_trace.cpp) parse and inspect exported JSON; [script driver tests](tests/test_script_driver.cpp) and [example tests](tests/test_examples.cpp) check script timing, stale reads and queue serialization; [session tests](tests/test_session.cpp) verify snapshot boundaries and rewind equivalence; and [view tests](tests/test_views.cpp) check datapath markers, stream chips, memory labels and timeline bars.
 
 The project uses C++20 and CMake 3.24 or newer. Dependencies are fetched at pinned tags, and Debug builds enable AddressSanitizer and UBSan, with undefined-behavior failures stopping execution. The default build includes the GUI; `TICKRT_BUILD_GUI=OFF` provides a core/CLI/test build without it. `TICKRT_USE_ACCELERATE` controls CPU matmul acceleration on macOS. [Build definition](CMakeLists.txt), [dependency pins](cmake/Dependencies.cmake).
 
@@ -207,6 +206,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ./build/tickrt_example_hello
+./build/tickrt_cli run examples/two_streams.tks --trace build/two_streams.json
+./build/tickrt_gui --script examples/two_streams.tks
 ```
 
-The hello executable checks the copy/compute/readback path against its reference. The GUI smoke test only opens and renders the current shell; passing it does not validate simulation panels or interactive rewind. [Hello assertions](examples/hello.cpp), [CTest targets](CMakeLists.txt), [GUI smoke mode](gui/main.cpp).
+The hello executable checks the direct C++ path, `cli_hello` runs `examples/hello.tks` through the CLI, and `gui_smoke` launches `tickrt_gui` on `examples/two_streams.tks` with `--expect-checks-pass` to confirm the GUI drives the session to completion with all checks passing and no device faults. [Hello assertions](examples/hello.cpp), [CTest targets](CMakeLists.txt), [GUI entry point](gui/main.cpp).

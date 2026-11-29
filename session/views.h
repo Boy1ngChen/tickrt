@@ -30,7 +30,7 @@
 //  │   trace/ event log       ─► timeline lanes and bars              │
 //  └────────────────────────────────┬─────────────────────────────────┘
 //                                   ▼
-//             gui/ panels (planned) draw these values each frame
+//                 gui/ panels draw these values each frame
 //
 // What each layer does:
 //   script/ issues the host program's calls. runtime/ assigns work to queues.

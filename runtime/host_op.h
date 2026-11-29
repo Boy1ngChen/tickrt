@@ -72,7 +72,7 @@
 // finished (wait), and whether nothing happened and the call must be issued
 // again (retry). Whoever drives the host reads the receipt and lets the Machine
 // run: runDirect (current_machine.h) in direct mode, a HostDriver
-// (sim/host_driver.h, such as the planned script driver) in GUI mode.
+// (sim/host_driver.h, such as ScriptDriver) in GUI or CLI mode.
 //
 // Intuition: ordering at a counter. The clerk (Runtime) takes the order at once
 // and hands back a receipt: "that took 500 cycles; your order is ready when the

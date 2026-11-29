@@ -30,13 +30,13 @@
 //  │           │ every line ok                                            │
 //  │  ┌────────▼─────────┐  cppEquivalent   ┌───────────────────────┐     │
 //  │  │ Program          ├─────────────────►│ one line of C++ per   │     │
-//  │  │ instructions     │                  │ instruction, for the  │     │
-//  │  │ + name table     │                  │ GUI to show next to   │     │
-//  │  └────────┬─────────┘                  │ the script (planned)  │     │
-//  │           │                            └───────────────────────┘     │
+//  │  │ instructions     │                  │ instruction, shown in │     │
+//  │  │ + name table     │                  │ the GUI script panel  │     │
+//  │  └────────┬─────────┘                  └───────────────────────┘     │
+//  │           │                                                          │
 //  │  ┌────────▼─────────┐                                                │
-//  │  │ script driver    │  runs the instructions in order as the host    │
-//  │  │ (planned)        │  clock ticks, through the runtime C API        │
+//  │  │ ScriptDriver     │  runs the instructions in order as the host    │
+//  │  │ (driver.h)       │  clock ticks, through the runtime              │
 //  │  └────────┬─────────┘                                                │
 //  └───────────┼──────────────────────────────────────────────────────────┘
 //              │ simMalloc, simMemcpyAsync, simLaunchKernel ...
@@ -69,14 +69,13 @@
 //                 memory-mapped registers. Pure data, no behavior.
 //   sim/          The hardware itself, advanced one clock cycle at a time.
 //   kernels/      The math a compute engine runs (relu, matmul ...).
-//   trace/, gui/  Observers. They never change simulation state. (The gui/
-//                 panels are planned: on main it is only a docking shell.)
+//   trace/, gui/  Observers. They never change simulation state directly.
 //
 // This file: the data side of the script layer. parseScript turns the text of a
 // .tks script into a Program (a list of Instructions plus a table of the names the
 // script declares), or into a ScriptError for the first bad line. cppEquivalent
-// prints the CUDA-style C++ call each Instruction stands for. The script driver
-// (planned) will run a Program; nothing here touches the runtime or the device.
+// prints the CUDA-style C++ call each Instruction stands for. ScriptDriver
+// (script/driver.h) executes a Program; nothing here touches the runtime or the device.
 //
 // Intuition: a recipe card and a proofreader. The script is the recipe, one step
 // per line. Before any cooking starts, the proofreader (parseScript) reads every

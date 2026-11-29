@@ -41,12 +41,12 @@
 //  └──────────────────────────────────────────────────────────────────────┘
 //   kernels/ ── beside the compute engine: the math it runs (relu, matmul ...).
 //   trace/ ◄── every box records what it does.
-//   gui/   ── shows state and trace; its only writes are run, step and rewind (panels planned).
+//   gui/   ── shows state and trace; its only writes are run, step and rewind.
 //
 // What each layer does:
 //   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
-//                 call the C API directly; script/ parses the examples/*.tks scripts
-//                 (running them is planned).
+//                 call the C API directly; script/ parses and runs the examples/*.tks
+//                 scripts.
 //   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
 //                 allocations. Copies, fills, launches and event records/waits
 //                 become command packets, sent to the device only through hw/.

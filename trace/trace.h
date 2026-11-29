@@ -54,16 +54,15 @@
 //  │   │ Machine owns it                     │          └─────────────────────────────┘       │
 //  │   └──┬────────────────┬─────────────▲───┘                                                │
 //  │      │ events()       │             │ truncate(n): rewinding cuts the log back           │
-//  │      │                │             │ to the length it had then (planned)                │
+//  │      │                │             │ to the length it had then                          │
 //  │      │                ▼                                                                  │
 //  │      │             toChromeTraceJson()                                                   │
 //  │      │             chrome_export.h: one JSON text, open it in ui.perfetto.dev            │
 //  └──────┬───────────────────────────────────────────────────────────────────────────────────┘
-//         │ events(): the timeline panel (planned)
+//         │ events(): session/views.h -> timeline and log panels
 //  ┌──────▼───────────────────────────────────────────────────────────────┐
-//  │ gui/  a docking shell today. Planned: show the log and the machine   │
-//  │       state, read only; its only writes are control commands (run,   │
-//  │       step, rewind, reset).                                          │
+//  │ gui/  shows the log and the machine state, read only; its only       │
+//  │       writes are control commands (run, step, rewind, reset).        │
 //  └──────────────────────────────────────────────────────────────────────┘
 //   sim/machine.h: the Machine owns the one TraceLog; each layer reaches it through the
 //   TickContext or HostContext it is handed.
@@ -78,7 +77,7 @@
 //   sim/          The hardware itself, advanced one clock cycle at a time.
 //   kernels/      The math a compute engine runs (relu, matmul ...).
 //   trace/        An observer: it only records what the other layers report.
-//   gui/          Shows the state and the log (planned). Its only writes are control
+//   gui/          Shows the state and the log. Its only writes are control
 //                 commands: run, step, rewind, reset.
 //
 // This file: the data side of trace/. TraceEvent is one line of the log, TraceLog
@@ -87,7 +86,7 @@
 // Intuition: a ship's logbook. Every crew member (layer) writes one line whenever
 // something happens: when (cycle), where (device, comp, lane), what (kind, name,
 // detail) and for which order (task_id, stream_id). Lines are only ever added at the
-// end, never edited or reordered; rewinding time (planned) tears out the pages written
+// end, never edited or reordered; rewinding time tears out the pages written
 // after that moment. Reading the book later tells the whole story of the run, and a run
 // replayed exactly writes exactly the same book, so its hash() matches.
 //

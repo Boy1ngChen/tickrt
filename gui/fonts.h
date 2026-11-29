@@ -30,25 +30,25 @@
 //   trace/ ◄── every box above records what it does in one shared event log.
 //
 //         simulator state      runtime state       trace events
-//               │                    │                   │   read only (planned)
+//               │                    │                   │   read only (via session/)
 //  ┌────────────▼────────────────────▼───────────────────▼────────────────┐
 //  │ gui/  ◄── you are here       tickrt_gui, a program of its own        │
 //  │                                                                      │
 //  │  ┌──────────────────────────────────┐   ┌──────────────────────────┐ │
-//  │  │ main.cpp: the docking shell      │   │ fonts.h: loadFonts()     │ │
+//  │  │ main.cpp + app.cpp:              │   │ fonts.h: loadFonts()     │ │
 //  │  │ a GLFW window drawn with OpenGL. ├──►│ called once at startup   │ │
 //  │  │ One loop, once per frame:        │   │ ui   SFNS or Helvetica   │ │
 //  │  │   poll input (mouse, keys)       │   │ mono Menlo               │ │
-//  │  │   build the windows              │   │ both + Hiragino Sans GB  │ │
+//  │  │   advance session, draw panels   │   │ both + Hiragino Sans GB  │ │
 //  │  │   render them                    │   │ merged in for CJK text   │ │
 //  │  └─────────────────┬────────────────┘   └──────────────────────────┘ │
-//  │                    │ builds every window, every frame                │
+//  │                    │ builds every panel, every frame                 │
 //  │  ┌─────────────────▼──────────────────────────────────────────────┐  │
-//  │  │ windows: "About" (today). Panels (planned): toolbar, script,   │  │
-//  │  │ datapath, streams, registers, device memory, timeline, log     │  │
+//  │  │ panels: toolbar, script, datapath, streams, registers,         │  │
+//  │  │ device memory, timeline, log                                   │  │
 //  │  └────────────────────────────────────────────────────────────────┘  │
 //  └────────────┬─────────────────────────────────────────────────────────┘
-//               │ the only writes: control commands (planned)
+//               │ the only writes: control commands (via SimSession)
 //               ▼ run, pause, step, step back (rewind), reset
 //   They move the simulator clock. The GUI never edits device, runtime or trace data itself.
 //
@@ -67,11 +67,10 @@
 //                 trace state; its only writes are control commands.
 //
 // This file: the font part of gui/. main.cpp calls loadFonts() once, after the
-// ImGui context exists and before the first frame. Windows then pick a font with
-// ImGui::PushFont(): ui for labels and buttons, mono for script text and numbers
-// so that columns line up. Today only the "About" window uses them; the panels
-// (planned) will too. The smoke test `ctest --test-dir build -R gui_smoke` opens
-// the GUI for 30 frames, so it also runs loadFonts().
+// ImGui context exists and before the first frame. App and its panels then pick a
+// font with ImGui::PushFont(): ui for labels and buttons, mono for script text
+// and numbers so that columns line up. The smoke test `ctest --test-dir build -R gui_smoke`
+// opens the GUI and runs two_streams.tks, so it also exercises loadFonts().
 //
 // Intuition: ImGui draws text by copying small letter pictures from one shared
 // sheet (the font atlas). loadFonts() tells ImGui which font files to cut those

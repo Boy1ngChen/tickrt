@@ -53,16 +53,15 @@
 //  │   │ Machine owns it                     │          └─────────────────────────────┘       │
 //  │   └──┬────────────────┬─────────────▲───┘                                                │
 //  │      │ events()       │             │ truncate(n): rewinding cuts the log back           │
-//  │      │                │             │ to the length it had then (planned)                │
+//  │      │                │             │ to the length it had then                          │
 //  │      │                ▼                                                                  │
 //  │      │             toChromeTraceJson()  ◄──                                              │
 //  │      │             chrome_export.h: one JSON text, open it in ui.perfetto.dev            │
 //  └──────┬───────────────────────────────────────────────────────────────────────────────────┘
-//         │ events(): the timeline panel (planned)
+//         │ events(): session/views.h -> timeline and log panels
 //  ┌──────▼───────────────────────────────────────────────────────────────┐
-//  │ gui/  a docking shell today. Planned: show the log and the machine   │
-//  │       state, read only; its only writes are control commands (run,   │
-//  │       step, rewind, reset).                                          │
+//  │ gui/  shows the log and the machine state, read only; its only       │
+//  │       writes are control commands (run, step, rewind, reset).        │
 //  └──────────────────────────────────────────────────────────────────────┘
 //   sim/machine.h: the Machine owns the one TraceLog.
 //
@@ -76,7 +75,7 @@
 //   sim/          The hardware itself, advanced one clock cycle at a time.
 //   kernels/      The math a compute engine runs (relu, matmul ...).
 //   trace/        An observer: it only records what the other layers report.
-//   gui/          Shows the state and the log (planned). Its only writes are control
+//   gui/          Shows the state and the log. Its only writes are control
 //                 commands: run, step, rewind, reset.
 //
 // This file: the export side of trace/. It reads a TraceLog (trace.h) and writes it
