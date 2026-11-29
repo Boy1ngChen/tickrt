@@ -36,6 +36,7 @@ namespace tickrt::gui {
 
 void drawToolbar(App& app, SimSession& session);
 void drawScriptPanel(App& app, SimSession& session);
+void drawDeviceFault(const SimSession& session);
 void drawDatapathPanel(const SimSession& session);
 void drawStreamsPanel(const SimSession& session);
 void drawRegistersPanel(const SimSession& session);

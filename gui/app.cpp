@@ -88,7 +88,8 @@ void App::frame() {
   dockLayout();
   panel("Toolbar", [&] { drawToolbar(*this, session); });
   panel("Script", [&] { drawScriptPanel(*this, session); });
-  for (auto name : {"Datapath", "Streams", "Registers", "Device memory", "Timeline", "Log"})
+  panel("Datapath", [&] { drawDatapathPanel(session); });
+  for (auto name : {"Streams", "Registers", "Device memory", "Timeline", "Log"})
     panel(name, [] {});
 }
 
