@@ -130,6 +130,58 @@ TEST(Views, StreamRowsMarkCompletion) {
   }
 }
 
+TEST(Views, StreamKeepsActiveCommandUntilItsFenceAdvances) {
+  Machine m;
+  int stream, event;
+  auto ctx = m.hostContext();
+  ASSERT_EQ(m.runtime().streamCreate(ctx, &stream).error, simSuccess);
+  ASSERT_EQ(m.runtime().eventCreate(ctx, &event).error, simSuccess);
+  ASSERT_EQ(m.runtime().eventRecord(ctx, event, stream).error, simSuccess);
+  auto rows = buildStreamRows(m, nullptr);
+  ASSERT_EQ(rows.size(), 2u);
+  ASSERT_EQ(rows[1].tasks.size(), 1u);
+  EXPECT_FALSE(rows[1].tasks[0].executing);
+  m.step();
+  rows = buildStreamRows(m, nullptr);
+  ASSERT_EQ(rows[1].tasks.size(), 1u);
+  EXPECT_TRUE(rows[1].tasks[0].executing);
+  EXPECT_FALSE(rows[1].tasks[0].completed);
+  auto during = m.hostContext();
+  ASSERT_EQ(m.runtime().streamDestroy(during, stream).error, simSuccess);
+  rows = buildStreamRows(m, nullptr);
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[1].id, stream);
+  ASSERT_TRUE(m.advanceToNextEvent());
+  EXPECT_EQ(buildStreamRows(m, nullptr).size(), 1u);
+}
+
+TEST(Views, HaltFreezesEngineProgressAndClearsStreamActivity) {
+  MachineConfig cfg;
+  cfg.device.pcie_latency_cycles = 100000;
+  Machine m(cfg);
+  install(m, "host h, 4\nalloc x, 4\nstream copywork\nstream bad\n"
+             "copy x <- h, copywork\nlaunch relu(x, x, 4194304), bad\nsync device");
+  ASSERT_TRUE(m.runUntilCondition([](const Machine& machine) {
+    return machine.devices()[0].regs().status == DeviceStatus::Halted;
+  }));
+  const auto stopped = buildDatapathView(m, 0);
+  ASSERT_EQ(stopped.dma.size(), 1u);
+  EXPECT_EQ(stopped.dma[0], UnitState::Stalled);
+  ASSERT_EQ(stopped.packets.size(), 1u);
+  const float progress = stopped.packets[0].progress;
+  EXPECT_GT(progress, 0);
+  EXPECT_LT(progress, 1);
+  m.runUntil(m.cycle() + cfg.device.pcie_latency_cycles);
+  const auto later = buildDatapathView(m, 0);
+  ASSERT_EQ(later.packets.size(), 1u);
+  EXPECT_EQ(later.packets[0].progress, progress);
+  const auto rows = buildStreamRows(m, nullptr);
+  ASSERT_EQ(rows.size(), 3u);
+  ASSERT_EQ(rows[1].tasks.size(), 1u);
+  EXPECT_FALSE(rows[1].tasks[0].executing);
+  EXPECT_FALSE(rows[1].tasks[0].completed);
+}
+
 TEST(Views, TimelinePairsBeginEnd) {
   Machine m;
   install(m, helloScript());

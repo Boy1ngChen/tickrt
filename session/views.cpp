@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <utility>
 
 #include "script/driver.h"
@@ -20,6 +21,13 @@ float progress(uint64_t now, uint64_t finish, uint64_t duration) {
   if (now >= finish || duration == 0) return 1;
   const uint64_t elapsed = duration - std::min(finish - now, duration);
   return static_cast<float>(elapsed) / static_cast<float>(duration);
+}
+
+bool taskActive(const Device& gpu, uint64_t id) {
+  if (gpu.regs().status == DeviceStatus::Halted) return false;
+  if (gpu.decoding() && gpu.decoding()->packet.task_id == id) return true;
+  const auto hasTask = [id](const auto& job) { return job && job->task_id == id; };
+  return hasTask(gpu.computeJob()) || std::ranges::any_of(gpu.dmaJobs(), hasTask);
 }
 
 }  // namespace
@@ -54,18 +62,25 @@ DatapathView buildDatapathView(const Machine& m, int device) {
     if (regs.status == DeviceStatus::Halted) return UnitState::Stalled;
     return busy ? UnitState::Busy : UnitState::Idle;
   };
+  uint64_t device_cycle = m.cycle();
+  if (regs.status == DeviceStatus::Halted) {
+    const auto fault = std::find_if(events.rbegin(), events.rend(), [device](const TraceEvent& e) {
+      return e.device == device && e.comp == TraceComp::Regs && e.name == "fault";
+    });
+    if (fault != events.rend()) device_cycle = fault->cycle;
+  }
   const auto& decode = gpu.decoding();
   view.cp = unitState(decode.has_value());
   if (decode) {
     const auto id = decode->packet.task_id;
     view.packets.push_back({id, taskName(m.runtime(), id), PacketMarker::Stage::Decoding,
                             decode->target, decode->engine_index,
-                            progress(m.cycle(), decode->finish_cycle, gpu.config().cp_decode_cycles)});
+                            progress(device_cycle, decode->finish_cycle, gpu.config().cp_decode_cycles)});
   }
   const auto engineState = [&](const std::optional<EngineJob>& job, EngineKind engine, int lane) {
     if (job) {
       view.packets.push_back({job->task_id, job->name, PacketMarker::Stage::Executing, engine, lane,
-                              progress(m.cycle(), job->finish_cycle, job->finish_cycle - job->start_cycle)});
+                              progress(device_cycle, job->finish_cycle, job->finish_cycle - job->start_cycle)});
     }
     return unitState(job.has_value());
   };
@@ -83,25 +98,31 @@ std::vector<StreamRow> buildStreamRows(const Machine& m, const ScriptDriver* scr
     }
   }
   std::vector<StreamRow> rows;
-  const auto& tasks = m.runtime().tasks();
-  for (const auto& stream : m.runtime().streams()) {
-    if (!stream.alive) continue;
+  const auto& streams = m.runtime().streams();
+  std::vector<std::optional<size_t>> row_index(streams.size());
+  size_t rows_needing_tasks = 0;
+  for (const auto& stream : streams) {
+    const auto& regs = m.devices()[stream.device].regs();
+    if (!stream.alive && regs.fence[stream.queue] >= stream.last_seq) continue;
     std::string name = "default";
     if (!stream.legacy_default) {
       const auto it = names.find(stream.id);
       name = it != names.end() ? it->second : "stream " + std::to_string(stream.id);
     }
-    StreamRow row{stream.id, std::move(name), stream.queue, {}};
-    const auto& gpu = m.devices()[stream.device];
-    for (auto it = tasks.rbegin(); it != tasks.rend() && row.tasks.size() < 8; ++it) {
-      if (it->stream != stream.id) continue;
-      const auto hasTask = [&](const auto& job) { return job && job->task_id == it->id; };
-      const bool executing = hasTask(gpu.computeJob()) || std::ranges::any_of(gpu.dmaJobs(), hasTask);
-      row.tasks.push_back({it->id, it->name, gpu.regs().fence[stream.queue] >= it->queue_seq, executing});
-    }
-    std::ranges::reverse(row.tasks);
-    rows.push_back(std::move(row));
+    row_index[stream.id] = rows.size();
+    rows.push_back({stream.id, std::move(name), stream.queue, {}});
+    if (stream.last_seq != 0) ++rows_needing_tasks;
   }
+  const auto& tasks = m.runtime().tasks();
+  for (auto it = tasks.rbegin(); it != tasks.rend() && rows_needing_tasks != 0; ++it) {
+    if (!row_index[it->stream]) continue;
+    auto& chips = rows[*row_index[it->stream]].tasks;
+    if (chips.size() == 8) continue;
+    const auto& gpu = m.devices()[it->device];
+    chips.push_back({it->id, it->name, gpu.regs().fence[it->queue] >= it->queue_seq, taskActive(gpu, it->id)});
+    if (chips.size() == 8) --rows_needing_tasks;
+  }
+  for (auto& row : rows) std::ranges::reverse(row.tasks);
   return rows;
 }
 
