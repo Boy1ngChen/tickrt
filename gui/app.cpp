@@ -59,8 +59,9 @@ App::App(Fonts fonts, std::string examples_dir) : fonts(fonts) {
 
 bool App::loadFile(const std::string& path) {
   session.setRunning(false);
+  std::error_code error;
   std::ifstream file(path);
-  if (!file) {
+  if (!file || !std::filesystem::is_regular_file(path, error)) {
     load_error = ScriptError{0, "Cannot open " + path};
     editing = true;
     return false;

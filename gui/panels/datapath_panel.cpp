@@ -111,7 +111,7 @@ void drawDatapathPanel(const SimSession& session) {
       const float slot = static_cast<float>(it - ring.slot_task_ids.begin());
       dot(at(0.065f + (slot + 0.5f) * 0.72f / ring.capacity, ring_y + packet.lane * row + 0.52f), packet, false);
     } else if (packet.stage == PacketMarker::Stage::Decoding) {
-      dot(at(0.32f, cp + 1.65f), packet, true);
+      dot(at(0.31f, cp + 0.25f), packet, true);
     } else {
       const float x = engineX(packet.engine == EngineKind::Compute ? 0 : packet.lane + 1);
       dot(at(std::lerp(0.5f, x, packet.progress), std::lerp(cp + 2, engine, packet.progress)), packet, true);
