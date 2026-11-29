@@ -8,22 +8,72 @@
 
 namespace tickrt::gui {
 
-void drawTimelinePanel(const SimSession& session) {
-  auto* state = ImGui::GetStateStorage();
-  const auto follow_id = ImGui::GetID("Follow");
-  bool follow = state->GetBool(follow_id, true);
-  if (ImGui::Checkbox("Follow", &follow)) state->SetBool(follow_id, follow);
+void drawTimelinePanel(const SimSession& session, TimelineState& view) {
   const auto cycle = session.machine().cycle();
+  const auto ghz = session.machine().config().device.clock_ghz;
   const auto dma_count = session.machine().devices().front().config().num_copy_engines;
   const auto lanes = buildTimeline(session.machine().trace(), cycle, dma_count);
   const double now = static_cast<double>(cycle);
-  const double fit = std::max(64.0, now * 1.08);
-  const auto zoom_id = ImGui::GetID("Zoom");
-  const auto span_id = ImGui::GetID("Span");
-  const auto start_id = ImGui::GetID("Start");
-  float zoom = state->GetFloat(zoom_id, 1);
-  double span = follow ? std::max(1.0, fit * zoom) : state->GetFloat(span_id, fit);
-  double start = state->GetFloat(start_id);
+  constexpr double kMinSpan = 1.0;
+  constexpr double kMaxSpan = 1e12;
+  double& span = view.span;
+  double& start = view.start;
+  bool& follow = view.follow;
+  if (span < kMinSpan || !std::isfinite(span)) span = kMinSpan;
+  if (start < 0.0 || !std::isfinite(start)) start = 0.0;
+
+  auto zoomAt = [&](double factor, double anchor_frac, bool break_follow) {
+    if (break_follow) follow = false;
+    const double anchor_cycle = start + span * anchor_frac;
+    span = std::clamp(span * factor, kMinSpan, kMaxSpan);
+    if (!follow) start = std::max(0.0, anchor_cycle - span * anchor_frac);
+  };
+
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Follow");
+  ImGui::SameLine(0, 6);
+  ImGui::Checkbox("##follow", &follow);
+  ImGui::SameLine(0, 12);
+  if (ImGui::Button("-")) zoomAt(1.5, 0.5, false);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Zoom out (wider cycle window)");
+  ImGui::SameLine(0, 4);
+  if (ImGui::Button("+")) zoomAt(1.0 / 1.5, 0.5, false);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Zoom in (narrower cycle window)");
+  ImGui::SameLine(0, 6);
+  uint64_t content_end = cycle;
+  bool has_bars = false;
+  for (const auto& lane : lanes) {
+    for (const auto& bar : lane.bars) {
+      has_bars = true;
+      content_end = std::max(content_end, bar.end);
+    }
+  }
+  const bool can_fit = cycle > 0 || has_bars;
+  ImGui::BeginDisabled(!can_fit);
+  if (ImGui::Button("Fit")) {
+    follow = false;
+    start = 0.0;
+    span = std::clamp(static_cast<double>(content_end) * 1.08, kMinSpan, kMaxSpan);
+  }
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip(can_fit ? "Fit the full run [0, now] into view" : "Run the simulation first to fit the timeline");
+  ImGui::SameLine(0, 12);
+  ImGui::TextUnformatted("Window");
+  ImGui::SameLine(0, 6);
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.2f);
+  double input_span = std::round(span);
+  if (ImGui::InputDouble("##window_cycles", &input_span, 0.0, 0.0, "%.0f") && std::isfinite(input_span)) {
+    const double next = std::clamp(input_span, kMinSpan, kMaxSpan);
+    if (!follow) start = std::max(0.0, start + (span - next) * 0.5);
+    span = next;
+  }
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Visible window width in cycles (type a number and press Enter)");
+  ImGui::SameLine(0, 6);
+  ImGui::TextDisabled("cycles (%.1f µs) · Drag to pan · Scroll to zoom", span / (1000.0 * ghz));
+
+  if (follow) start = std::max(0.0, now - span * 0.85);
   const auto origin = ImGui::GetCursorScreenPos();
   const float em = ImGui::GetFontSize();
   const float row = em * 1.45f;
@@ -33,28 +83,35 @@ void drawTimelinePanel(const SimSession& session) {
   const float bottom = top + row * lanes.size();
   const auto mouse = ImGui::GetMousePos();
   ImGui::InvisibleButton("##time axis", {left + width - origin.x, bottom - origin.y});
-  if (ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && mouse.x >= left) {
-    const float wheel = ImGui::GetIO().MouseWheel;
-    if (wheel) {
-      const double next = std::clamp(span * std::pow(0.8, wheel), 1.0, std::max(span, fit * 4));
-      if (!follow) start = std::max(0.0, start + (span - next) * (mouse.x - left) / width);
-      span = next;
-      zoom = static_cast<float>(span / fit);
-      state->SetFloat(zoom_id, zoom);
+  const bool over_axis = mouse.x >= left;
+  if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+    const float dx = ImGui::GetIO().MouseDelta.x;
+    if (dx != 0.0f) {
+      follow = false;
+      start = std::max(0.0, start - static_cast<double>(dx) * span / width);
     }
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+  } else if (ImGui::IsItemHovered() && over_axis) {
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   }
-  if (follow) start = std::max(0.0, now - span * 0.94);
-  state->SetFloat(start_id, static_cast<float>(start));
-  state->SetFloat(span_id, static_cast<float>(span));
+  if (ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY) && over_axis) {
+    const float wheel = ImGui::GetIO().MouseWheel;
+    if (wheel) zoomAt(std::pow(0.8, wheel), (mouse.x - left) / width, true);
+  }
+  if (follow) start = std::max(0.0, now - span * 0.85);
   auto x = [&](double t) { return left + static_cast<float>((t - start) / span) * width; };
   auto* draw = ImGui::GetWindowDrawList();
   const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
   draw->AddText({origin.x, origin.y}, ImGui::GetColorU32(ImGuiCol_TextDisabled), "Cycles");
-  for (int tick = 0; tick <= 4; ++tick) {
-    const double t = start + span * tick / 4;
+  auto drawTick = [&](double t) {
     const auto label = std::format("{:.0f}", t);
     const float label_x = std::min(x(t), left + width - ImGui::CalcTextSize(label.c_str()).x);
     draw->AddText({label_x, origin.y}, ink, label.c_str());
+  };
+  if (span <= 4.0) {
+    for (double t = std::ceil(start); t <= start + span; t += 1.0) drawTick(t);
+  } else {
+    for (int tick = 0; tick <= 4; ++tick) drawTick(start + span * tick / 4);
   }
   constexpr ImU32 colors[] = {IM_COL32(148, 137, 202, 255), IM_COL32(80, 179, 166, 255),
                               IM_COL32(236, 180, 97, 255), IM_COL32(119, 169, 220, 255)};

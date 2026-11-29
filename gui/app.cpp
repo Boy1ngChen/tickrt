@@ -151,7 +151,7 @@ void App::frame() {
   panel("Streams", [&] { drawStreamsPanel(session); });
   panel("Registers", [&] { drawRegistersPanel(session); });
   panel("Device memory", [&] { drawMemoryPanel(session); });
-  panel("Timeline", [&] { drawTimelinePanel(session); });
+  panel("Timeline", [&] { drawTimelinePanel(session, timeline); });
   panel("Log", [&] {
     if (load_error) {
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.42f, 0.42f, 1));

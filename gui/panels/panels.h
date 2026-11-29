@@ -41,7 +41,7 @@ void drawDatapathPanel(const SimSession& session);
 void drawStreamsPanel(const SimSession& session);
 void drawRegistersPanel(const SimSession& session);
 void drawMemoryPanel(const SimSession& session);
-void drawTimelinePanel(const SimSession& session);
+void drawTimelinePanel(const SimSession& session, TimelineState& view);
 void drawLogPanel(const SimSession& session, std::optional<size_t> max_checks = std::nullopt);
 
 }  // namespace tickrt::gui

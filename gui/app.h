@@ -39,6 +39,12 @@
 
 namespace tickrt::gui {
 
+struct TimelineState {
+  double start = 0.0;
+  double span = 12000.0;
+  bool follow = true;
+};
+
 class App {
  public:
   App(Fonts fonts, std::string examples_dir);
@@ -54,6 +60,7 @@ class App {
   SimSession session;
   int speed = 3;
   double cycle_budget = 0.0;
+  TimelineState timeline;
   bool editing = true;
   std::optional<size_t> step_check_cursor;
   std::string editor;
