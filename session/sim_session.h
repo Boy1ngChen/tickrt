@@ -41,6 +41,8 @@
 
 namespace tickrt {
 
+enum class RunMode : uint8_t { Paused, Running };
+
 class SimSession {
  public:
   explicit SimSession(MachineConfig cfg = {});
@@ -52,6 +54,11 @@ class SimSession {
   void seek(uint64_t cycle);
   void rewindCycle();
   void rewindEvent();
+  void setRunning(bool on);
+  RunMode mode() const { return mode_; }
+  void frame(uint32_t events_per_frame);
+  void setFastMode(bool on);
+  bool fastMode() const { return fast_; }
 
   const Machine& machine() const { return machine_; }
   const ScriptDriver* script() const;
@@ -67,6 +74,8 @@ class SimSession {
   SnapshotStore snapshots_;
   std::string source_;
   std::shared_ptr<const Program> program_;
+  RunMode mode_ = RunMode::Paused;
+  bool fast_ = false;
 };
 
 }  // namespace tickrt

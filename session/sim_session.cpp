@@ -25,6 +25,7 @@ void SimSession::reset() {
   machine_ = Machine(machine_.config());
   if (program_) machine_.setDriver(std::make_unique<ScriptDriver>(program_));
   snapshots_.reset(machine_);
+  mode_ = RunMode::Paused;
 }
 
 const ScriptDriver* SimSession::script() const {
@@ -33,7 +34,7 @@ const ScriptDriver* SimSession::script() const {
 
 void SimSession::advance(uint64_t limit) {
   uint64_t boundary = snapshots_.nextCaptureCycle();
-  while (boundary != kNever && boundary <= limit) {
+  while (!fast_ && boundary != kNever && boundary <= limit) {
     machine_.runUntil(boundary);
     snapshots_.capture(machine_);
     boundary = snapshots_.nextCaptureCycle();
@@ -92,6 +93,26 @@ void SimSession::rewindEvent() {
     }
   }
   seek(0);
+}
+
+void SimSession::setRunning(bool on) {
+  mode_ = on ? RunMode::Running : RunMode::Paused;
+}
+
+void SimSession::frame(uint32_t events_per_frame) {
+  if (mode_ == RunMode::Paused) return;
+  for (uint32_t i = 0; i < events_per_frame && scriptActive(); ++i) {
+    if (!advanceEvent()) {
+      mode_ = RunMode::Paused;
+      return;
+    }
+  }
+  if (!scriptActive()) mode_ = RunMode::Paused;
+}
+
+void SimSession::setFastMode(bool on) {
+  if (fast_ && !on) snapshots_.resyncAfter(machine_.cycle());
+  fast_ = on;
 }
 
 }  // namespace tickrt

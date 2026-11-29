@@ -174,5 +174,81 @@ TEST(SimSession, RewindEventGoesToPreviousEvent) {
   EXPECT_EQ(session.machine().cycle(), 0u);
 }
 
+TEST(SimSession, FastModeOffResyncsCursor) {
+  SimSession session, direct;
+  const auto hello = example("hello.tks");
+  ASSERT_FALSE(session.loadScript(hello));
+  ASSERT_FALSE(direct.loadScript(hello));
+  session.setFastMode(true);
+  session.seek(1000);
+  EXPECT_TRUE(session.snapshotCycles().empty());
+  session.setFastMode(false);
+  session.seek(1200);
+  EXPECT_EQ(session.snapshotCycles(), (std::vector<uint64_t>{1024}));
+  session.seek(1100);
+  direct.seek(1100);
+  EXPECT_EQ(session.machine().stateHash(), direct.machine().stateHash());
+  EXPECT_EQ(session.machine().trace().hash(), direct.machine().trace().hash());
+}
+
+TEST(SimSession, ReloadClearsSnapshots) {
+  SimSession session, direct;
+  ASSERT_FALSE(session.loadScript(example("two_streams.tks")));
+  session.seek(10000);
+  ASSERT_FALSE(session.snapshotCycles().empty());
+  EXPECT_EQ(session.snapshotCycles().back(), 9984u);
+  const auto hello = example("hello.tks");
+  ASSERT_FALSE(session.loadScript(hello));
+  EXPECT_TRUE(session.snapshotCycles().empty());
+  session.setFastMode(true);
+  session.seek(12000);
+  session.setFastMode(false);
+  session.seek(5000);
+  ASSERT_FALSE(direct.loadScript(hello));
+  direct.seek(5000);
+  EXPECT_EQ(session.source(), direct.source());
+  EXPECT_EQ(session.machine().stateHash(), direct.machine().stateHash());
+  EXPECT_EQ(session.machine().trace().hash(), direct.machine().trace().hash());
+}
+
+TEST(SimSession, SnapshotsEveryIntervalUnderSkipping) {
+  SimSession session;
+  ASSERT_FALSE(session.loadScript(example("two_streams.tks")));
+  const auto initial = session.machine().stateHash();
+  session.seek(20000);
+  std::vector<uint64_t> expected;
+  for (uint64_t i = 15; i <= 78; ++i) expected.push_back(256 * i);
+  EXPECT_EQ(session.snapshotCycles(), expected);
+  session.setFastMode(true);
+  ASSERT_TRUE(session.fastMode());
+  session.seek(30000);
+  EXPECT_EQ(session.snapshotCycles(), expected);
+  session.seek(0);
+  EXPECT_EQ(session.machine().stateHash(), initial);
+}
+
+TEST(SimSession, FrameStopsWhenFinished) {
+  SimSession session;
+  ASSERT_FALSE(session.loadScript(example("hello.tks")));
+  session.frame(10);
+  EXPECT_EQ(session.machine().cycle(), 0u);
+  session.setRunning(true);
+  session.frame(1);
+  EXPECT_EQ(session.machine().cycle(), 1u);
+  EXPECT_EQ(session.mode(), RunMode::Running);
+  session.frame(1000000);
+  EXPECT_EQ(session.mode(), RunMode::Paused);
+  EXPECT_EQ(session.script()->status(), HostStatus::Finished);
+}
+
+TEST(SimSession, FrameStopsWhenFailed) {
+  SimSession session;
+  ASSERT_FALSE(session.loadScript("alloc over_budget, 16777216"));
+  session.setRunning(true);
+  session.frame(100);
+  EXPECT_EQ(session.mode(), RunMode::Paused);
+  EXPECT_EQ(session.script()->status(), HostStatus::Failed);
+}
+
 }  // namespace
 }  // namespace tickrt
