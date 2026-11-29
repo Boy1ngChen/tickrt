@@ -2,6 +2,71 @@
 
 #include <cstdint>
 
+// =============================================================================
+// sim/config.h: the knobs of the simulated machine
+// =============================================================================
+//
+//  ┌──────────────────────────────────────────────────────────────────────┐
+//  │ host program        examples/*.cpp, examples/*.tks                   │
+//  └──────────────────────────────────┬───────────────────────────────────┘
+//                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
+//  ┌──────────────────────────────────▼───────────────────────────────────┐
+//  │ runtime/            CUDA-like C API (sim_runtime.h) + Runtime:       │
+//  │                     streams, events, allocator, atomic submit        │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘
+//         │ (1) write a command packet into the stream's ring    │ (6) interrupt:
+//         │ (2) write the doorbell register                      │     "fence moved"
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐
+//  │ hw/   host memory:  [ring q0][ring q1] ... [arg blocks][pinned heap] │
+//  │       registers:    doorbell  rptr  fence  semaphore  status  irq    │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘
+//         │ (3) read the packet                                  │ (5) fence = seq,
+//         │                                                      │     raise irq
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐
+//  │ sim/  Machine        MachineConfig  ◄── you are here                 │
+//  │                      how many devices, host memory size, ring size,  │
+//  │                      max kernel arguments                            │
+//  │  ┌─ Device 0 ─────────────────────┐  ┌─ Device 1 ... ─────────────┐  │
+//  │  │ command processor, compute     │  │ the same DeviceConfig      │  │
+//  │  │ engine, DMA engines, memory    │  │ (all devices are equal)    │  │
+//  │  │ DeviceConfig ◄── you are here  │  └────────────────────────────┘  │
+//  │  │ speeds, sizes, queue count,    │                                  │
+//  │  │ engine count                   │                                  │
+//  │  └────────────────────────────────┘                                  │
+//  │  (4) in each Device the command processor hands Launch to the        │
+//  │      compute engine, Copy/Fill to a DMA engine, and does             │
+//  │      Signal/Wait/Nop itself                                          │
+//  └──────────────────────────────────────────────────────────────────────┘
+//   kernels/ ── beside the compute engine: the math it runs (relu, matmul ...).
+//   trace/ ◄── every box records what it does.
+//   gui/   ── shows state and trace; its only writes are run, step and rewind (panels planned).
+//
+// What each layer does:
+//   host program  Says what to compute: allocate, copy, launch, wait. examples/*.cpp
+//                 call the C API directly; script/ parses the examples/*.tks scripts
+//                 (running them is planned).
+//   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
+//                 allocations. Copies, fills, launches and event records/waits
+//                 become command packets, sent to the device only through hw/.
+//   hw/           The contract between host and device: rings in host memory and
+//                 memory-mapped registers. Pure data, no simulation behavior.
+//   sim/          The hardware itself, advanced one clock cycle at a time.
+//   kernels/      The math a compute engine runs (relu, matmul ...).
+//   trace/        A log every layer appends to. Nothing reads it to decide what to do.
+//   gui/          Draws the state and the trace; it never changes them directly.
+//
+// This file: the two plain structs that size and time everything: MachineConfig for the whole
+// machine, DeviceConfig for each GPU. Nothing here does anything; other parts read these
+// numbers.
+//
+// Intuition: the spec sheet on the box. How fast is a GPU (flops and bytes per cycle), how much
+// memory does it have, how many mailboxes (hardware queues) and copy machines (DMA engines)?
+// Change a speed here and a correctly synchronized program runs faster or slower but computes
+// the same result; shrink a size and it may run out of memory or queue space.
+//
+// Reading order: DeviceConfig -> MachineConfig.
+// =============================================================================
+
 namespace tickrt {
 
 // Parameters of one simulated GPU. Cycle counts are device clock cycles.

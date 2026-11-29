@@ -1,3 +1,9 @@
+// Tests for the sim layer's memory building blocks: tagged addresses (sim/address.h) and
+// copy-on-write paged memory (sim/paged_memory.h). They prove that addresses round-trip, that
+// copies share pages until written, that untouched pages read as zeros and that the hash depends
+// only on content.
+// Run only these: ./build/tickrt_tests --gtest_filter='Address.*:PagedMemory.*'
+
 #include <array>
 #include <cstdint>
 #include <stdexcept>

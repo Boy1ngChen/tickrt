@@ -1,3 +1,8 @@
+// Tests for the whole simulated machine (sim/machine.h): the host phase, devices in index
+// order, event skipping that gives the same state as stepping every cycle, snapshots through
+// MachineCore, the state hash, interrupt service and sticky device errors.
+// Run only these: ./build/tickrt_tests --gtest_filter='Machine.*'
+
 #include <gtest/gtest.h>
 
 #include <cstdint>

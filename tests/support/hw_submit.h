@@ -10,6 +10,22 @@
 #include "sim/machine.h"
 #include "sim/paged_memory.h"
 
+// =============================================================================
+// tests/support/hw_submit.h: submit packets without a runtime
+// =============================================================================
+//
+//   normal path:   host program -> runtime/ --(1) packet, (2) doorbell--> hw/ -> sim/ Device
+//   in tests:      test code -> submitPacket() / submitLaunch() --(1), (2)--> hw/ -> sim/ Device
+//                                ◄── this file
+//
+// What it is for: device and machine tests feed a Device commands without going through the
+// runtime, so a failing sim test points at sim/ alone. These helpers do exactly steps (1) and (2):
+// write a CommandPacket into the queue's ring in host memory, then bump the doorbell register.
+// The device then picks the packet up as if a real runtime had written it.
+//
+// Reading order: submitPacket() -> submitLaunch() -> the Machine overloads.
+// =============================================================================
+
 namespace tickrt {
 
 // Writes p into the next ring slot of `queue` on device d and rings the doorbell, bypassing the
