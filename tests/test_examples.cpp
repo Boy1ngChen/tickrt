@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -65,9 +66,15 @@ TEST(Examples, FalseDependencySerializes) {
 }
 
 TEST(Examples, BugDemosReadStaleZeros) {
-  for (const char* file : {"bug_missing_sync.tks", "bug_missing_wait.tks"}) {
-    SCOPED_TRACE(file);
-    const auto source = exampleSource(file);
+  struct Case {
+    const char* file;
+    const char* before;
+    const char* correction;
+  };
+  for (const auto& c : {Case{"bug_missing_sync.tks", "check", "sync s1\n"},
+                         {"bug_missing_wait.tks", "launch", "event uploaded\nrecord uploaded, s1\nwait s2, uploaded\n"}}) {
+    SCOPED_TRACE(c.file);
+    const auto source = exampleSource(c.file);
     ASSERT_TRUE(source);
     const auto r = runScript(*source);
     ASSERT_FALSE(r.error) << r.error->message;
@@ -75,6 +82,20 @@ TEST(Examples, BugDemosReadStaleZeros) {
     EXPECT_FALSE(r.checks.front().passed);
     // rand is seeded by the buffer name. xh[0..3] are negative and xh[4] is positive.
     EXPECT_EQ(r.checks.front().message, "element 4 differs: got 0, expected 0.19623077");
+
+    // Restoring only the missing dependency must recover the whole output.
+    std::string corrected;
+    std::istringstream lines(*source);
+    for (std::string line; std::getline(lines, line);) {
+      std::string keyword;
+      std::istringstream(line) >> keyword;
+      if (keyword == c.before) corrected += c.correction;
+      corrected += line + '\n';
+    }
+    const auto fixed = runScript(corrected);
+    ASSERT_FALSE(fixed.error) << fixed.error->message;
+    ASSERT_EQ(fixed.checks.size(), 1u);
+    EXPECT_TRUE(fixed.checks.front().passed) << fixed.checks.front().message;
   }
 }
 
