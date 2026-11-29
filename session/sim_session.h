@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "script/driver.h"
 #include "session/snapshot_store.h"
@@ -44,12 +46,20 @@ class SimSession {
   explicit SimSession(MachineConfig cfg = {});
   std::optional<ScriptError> loadScript(std::string source);
   void reset();
+  void stepCycle();
+  void stepEvent();
+  void stepLine();
 
   const Machine& machine() const { return machine_; }
   const ScriptDriver* script() const;
   const std::string& source() const { return source_; }
+  std::vector<uint64_t> snapshotCycles() const { return snapshots_.cycles(); }
 
  private:
+  void advance(uint64_t limit);
+  bool advanceEvent();
+  bool scriptActive() const;
+
   Machine machine_;
   SnapshotStore snapshots_;
   std::string source_;

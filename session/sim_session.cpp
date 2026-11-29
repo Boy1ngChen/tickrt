@@ -4,6 +4,7 @@
 #include <variant>
 
 #include "kernels/registry.h"
+#include "sim/timing.h"
 
 namespace tickrt {
 
@@ -28,6 +29,43 @@ void SimSession::reset() {
 
 const ScriptDriver* SimSession::script() const {
   return static_cast<const ScriptDriver*>(machine_.driver());
+}
+
+void SimSession::advance(uint64_t limit) {
+  uint64_t boundary = snapshots_.nextCaptureCycle();
+  while (boundary != kNever && boundary <= limit) {
+    machine_.runUntil(boundary);
+    snapshots_.capture(machine_);
+    boundary = snapshots_.nextCaptureCycle();
+  }
+  machine_.runUntil(limit);
+}
+
+void SimSession::stepCycle() {
+  advance(addSaturating(machine_.cycle(), 1));
+}
+
+bool SimSession::advanceEvent() {
+  const uint64_t next = machine_.nextEventCycle();
+  if (next == kNever) return false;
+  advance(next + 1);
+  return true;
+}
+
+void SimSession::stepEvent() { advanceEvent(); }
+
+bool SimSession::scriptActive() const {
+  if (!script()) return false;
+  const auto status = script()->status();
+  return status != HostStatus::Finished && status != HostStatus::Failed;
+}
+
+void SimSession::stepLine() {
+  if (!script()) return;
+  const size_t pc = script()->pc();
+  while (scriptActive() && script()->pc() == pc) {
+    if (!advanceEvent()) break;
+  }
 }
 
 }  // namespace tickrt

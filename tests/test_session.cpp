@@ -83,5 +83,49 @@ TEST(SimSession, ParseErrorKeepsOldProgram) {
   EXPECT_EQ(session.machine().stateHash(), hash);
 }
 
+TEST(SimSession, Deterministic) {
+  SimSession a, b;
+  const auto hello = example("hello.tks");
+  for (auto* session : {&a, &b}) {
+    ASSERT_FALSE(session->loadScript(hello));
+    while (session->script()->status() != HostStatus::Finished) {
+      ASSERT_NE(session->script()->status(), HostStatus::Failed);
+      const auto before = session->machine().cycle();
+      session->stepEvent();
+      ASSERT_GT(session->machine().cycle(), before);
+    }
+  }
+  EXPECT_EQ(a.machine().trace().hash(), b.machine().trace().hash());
+  EXPECT_EQ(a.machine().stateHash(), b.machine().stateHash());
+}
+
+TEST(SimSession, StepLineAdvancesOneInstruction) {
+  SimSession session;
+  ASSERT_FALSE(session.loadScript(example("two_streams.tks")));
+  session.stepLine();
+  EXPECT_EQ(session.script()->pc(), 1u);
+}
+
+TEST(SimSession, CycleAndEventAgreeAcrossCaptureBoundary) {
+  MachineConfig cfg;
+  cfg.device.host_api_cycles = 256;
+  SimSession cycles(cfg), events(cfg);
+  const auto hello = example("hello.tks");
+  ASSERT_FALSE(cycles.loadScript(hello));
+  ASSERT_FALSE(events.loadScript(hello));
+  for (int i = 0; i < 257; ++i) cycles.stepCycle();
+  events.stepEvent();
+  events.stepEvent();
+  ASSERT_EQ(events.machine().cycle(), 257u);
+  EXPECT_EQ(cycles.machine().stateHash(), events.machine().stateHash());
+  EXPECT_EQ(events.snapshotCycles(), (std::vector<uint64_t>{256}));
+  events.reset();
+  EXPECT_TRUE(events.snapshotCycles().empty());
+  EXPECT_EQ(events.machine().cycle(), 0u);
+  EXPECT_EQ(events.script()->pc(), 0u);
+  EXPECT_EQ(events.machine().trace().size(), 0u);
+  EXPECT_EQ(events.source(), hello);
+}
+
 }  // namespace
 }  // namespace tickrt
