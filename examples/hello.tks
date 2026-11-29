@@ -1,0 +1,13 @@
+# hello.tks: the smallest TickRT script, the same calls in the same order as hello.cpp.
+# relu runs on 1024 random floats on the default stream and is checked against the CPU.
+# In the GUI: watch the H2D copy, the relu kernel and the D2H copy run one after another.
+
+host   xh, 4096, rand          # pinned host input, 1024 floats in [-1, 1)
+host   yh, 4096                # pinned host result buffer (zero)
+alloc  x, 4096                 # device input
+alloc  y, 4096                 # device output
+copy   x <- xh                 # H2D on the default stream
+launch relu(x, y, 1024)
+copy   yh <- y                 # D2H
+sync   device
+check  yh == relu_ref(xh)

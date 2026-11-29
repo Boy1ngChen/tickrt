@@ -59,6 +59,7 @@ file(GLOB TICKRT_TEST_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tests/*.cp
 add_executable(tickrt_tests ${TICKRT_TEST_SOURCES})
 target_link_libraries(tickrt_tests PRIVATE tickrt_core GTest::gtest_main nlohmann_json::nlohmann_json)
 tickrt_target_warnings(tickrt_tests)
+target_compile_definitions(tickrt_tests PRIVATE TICKRT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 gtest_discover_tests(tickrt_tests PROPERTIES TIMEOUT 60)
 
 add_executable(tickrt_example_hello examples/hello.cpp)
@@ -66,6 +67,9 @@ target_link_libraries(tickrt_example_hello PRIVATE tickrt_core)
 tickrt_target_warnings(tickrt_example_hello)
 add_test(NAME example_hello COMMAND tickrt_example_hello)
 set_tests_properties(example_hello PROPERTIES TIMEOUT 60)
+
+add_test(NAME cli_hello COMMAND tickrt_cli run ${CMAKE_SOURCE_DIR}/examples/hello.tks --trace ${CMAKE_BINARY_DIR}/hello_trace.json)
+set_tests_properties(cli_hello PROPERTIES TIMEOUT 60)
 
 if(TICKRT_BUILD_GUI)
   add_executable(tickrt_gui gui/main.cpp gui/fonts.cpp)
