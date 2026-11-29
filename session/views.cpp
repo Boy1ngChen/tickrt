@@ -39,7 +39,8 @@ DatapathView buildDatapathView(const Machine& m, int device) {
   const auto& layout = m.layout();
   if (const auto* driver = m.driver()) {
     if (driver->status() == HostStatus::Busy) view.host_api = UnitState::Busy;
-    if (driver->status() == HostStatus::Blocked) view.host_api = UnitState::Stalled;
+    if (driver->status() == HostStatus::Blocked || driver->status() == HostStatus::Failed)
+      view.host_api = UnitState::Stalled;
   }
   const auto& events = m.trace().events();
   for (auto it = events.rbegin(); m.cycle() > 0 && it != events.rend() && it->cycle >= m.cycle() - 1; ++it) {
@@ -163,6 +164,16 @@ struct Track {
       bars.push_back({e.cycle, open ? now : e.cycle + e.duration, e.name, e.task_id, stream, open});
     }
   }
+
+  void interruptAt(uint64_t cycle) {
+    for (const auto& [task_id, index] : pending) {
+      auto& bar = bars[index];
+      bar.end = cycle;
+      bar.open = false;
+      bar.interrupted = true;
+    }
+    pending.clear();
+  }
 };
 
 struct DeviceTracks {
@@ -172,13 +183,21 @@ struct DeviceTracks {
 
 }  // namespace
 
-std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now) {
+std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now, uint32_t num_copy_engines) {
   Track host;
   std::map<int, DeviceTracks> devices{{0, {}}};
+  for (uint32_t lane = 0; lane < std::max(1u, num_copy_engines); ++lane) devices[0].dma[lane];
   std::map<uint64_t, int> streams;
   for (const auto& e : log.events()) {
     if (e.cycle > now) continue;
     if (e.comp == TraceComp::Ring) streams.emplace(e.task_id, e.stream_id);
+    if (e.comp == TraceComp::Regs && e.name == "fault") {
+      auto& gpu = devices[e.device];
+      gpu.cp.interruptAt(e.cycle);
+      gpu.compute.interruptAt(e.cycle);
+      for (auto& [lane, track] : gpu.dma) track.interruptAt(e.cycle);
+      continue;
+    }
     if (e.kind == TraceKind::Instant) continue;
     const auto it = streams.find(e.task_id);
     const int stream = e.stream_id < 0 && it != streams.end() ? it->second : e.stream_id;

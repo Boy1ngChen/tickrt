@@ -181,6 +181,36 @@ TEST(Views, HaltFreezesEngineProgressAndClearsStreamActivity) {
   ASSERT_EQ(rows[1].tasks.size(), 1u);
   EXPECT_FALSE(rows[1].tasks[0].executing);
   EXPECT_FALSE(rows[1].tasks[0].completed);
+  const auto fault = std::ranges::find_if(m.trace().events(), [](const TraceEvent& e) {
+    return e.comp == TraceComp::Regs && e.name == "fault";
+  });
+  ASSERT_NE(fault, m.trace().events().end());
+  const auto lanes = buildTimeline(m.trace(), m.cycle());
+  ASSERT_GE(lanes.size(), 4u);
+  ASSERT_EQ(lanes[3].bars.size(), 1u);
+  EXPECT_FALSE(lanes[3].bars[0].open);
+  EXPECT_TRUE(lanes[3].bars[0].interrupted);
+  EXPECT_EQ(lanes[3].bars[0].end, fault->cycle);
+}
+
+TEST(Views, HostFailureStallsRuntimeApi) {
+  Machine m;
+  install(m, "alloc over_budget, 16777216");
+  ASSERT_TRUE(m.runUntilCondition([](const Machine& machine) {
+    return machine.driver()->status() == HostStatus::Failed;
+  }));
+  EXPECT_EQ(buildDatapathView(m, 0).host_api, UnitState::Stalled);
+}
+
+TEST(Views, TimelineShowsIdleConfiguredDmaLanes) {
+  TraceLog empty;
+  const auto lanes = buildTimeline(empty, 0, 2);
+  ASSERT_EQ(lanes.size(), 5u);
+  EXPECT_EQ(lanes[0].name, "Host API");
+  EXPECT_EQ(lanes[1].name, "gpu0 CP");
+  EXPECT_EQ(lanes[2].name, "gpu0 Compute");
+  EXPECT_EQ(lanes[3].name, "gpu0 DMA0");
+  EXPECT_EQ(lanes[4].name, "gpu0 DMA1");
 }
 
 TEST(Views, TimelinePairsBeginEnd) {

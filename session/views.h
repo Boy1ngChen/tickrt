@@ -107,6 +107,7 @@ struct TimelineBar {
   uint64_t task_id;
   int stream_id;
   bool open;
+  bool interrupted = false;
 };
 
 struct TimelineLane {
@@ -114,6 +115,6 @@ struct TimelineLane {
   std::vector<TimelineBar> bars;
 };
 
-std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now);
+std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now, uint32_t num_copy_engines = 1);
 
 }  // namespace tickrt
