@@ -42,6 +42,7 @@
 namespace tickrt {
 
 class Machine;
+class ScriptDriver;
 
 enum class UnitState : uint8_t { Idle, Busy, Stalled };
 
@@ -69,5 +70,27 @@ struct DatapathView {
 };
 
 DatapathView buildDatapathView(const Machine& m, int device);
+
+struct TaskChip {
+  uint64_t task_id;
+  std::string name;
+  bool completed, executing;
+};
+
+struct StreamRow {
+  int id;
+  std::string name;
+  uint32_t queue;
+  std::vector<TaskChip> tasks;  // Up to eight most recent submissions, oldest first.
+};
+
+struct MemoryBlockView {
+  uint64_t offset, size;
+  bool used;
+  std::string label;
+};
+
+std::vector<StreamRow> buildStreamRows(const Machine& m, const ScriptDriver* script);
+std::vector<MemoryBlockView> buildMemoryMap(const Machine& m, int device);
 
 }  // namespace tickrt

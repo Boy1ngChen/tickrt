@@ -87,5 +87,48 @@ TEST(Views, RingShowsPendingSlots) {
   EXPECT_EQ(buildDatapathView(m, 0).encoder, UnitState::Idle);
 }
 
+TEST(Views, MemoryMapLabels) {
+  Machine m;
+  install(m, "alloc x, 4");
+  m.step();
+  const auto blocks = buildMemoryMap(m, 0);
+  ASSERT_EQ(blocks.size(), 2u);
+  EXPECT_TRUE(blocks[0].used);
+  EXPECT_EQ(blocks[0].label, "x");
+  EXPECT_EQ(blocks[0].offset, 0u);
+  EXPECT_EQ(blocks[0].size, 256u);
+  EXPECT_FALSE(blocks[1].used);
+  EXPECT_TRUE(blocks[1].label.empty());
+  EXPECT_EQ(blocks[1].offset, blocks[0].size);
+  EXPECT_EQ(blocks[1].offset + blocks[1].size, m.devices()[0].memory().size());
+}
+
+TEST(Views, StreamRowsMarkCompletion) {
+  Machine m;
+  std::string source = "event collision\nstream work\nalloc x, 4096\n";
+  for (int i = 0; i < 10; ++i) source += "memset x, 1, work\n";
+  const auto& script = install(m, source + "sync device");
+  ASSERT_TRUE(m.runUntilCondition([](const Machine& machine) { return machine.devices()[0].dmaJobs()[0].has_value(); }));
+  const auto active = buildStreamRows(m, &script);
+  ASSERT_EQ(active.size(), 2u);
+  EXPECT_EQ(active[0].name, "default");
+  EXPECT_EQ(active[1].name, "work");
+  ASSERT_EQ(active[1].tasks.size(), 1u);
+  EXPECT_TRUE(active[1].tasks[0].executing);
+  EXPECT_FALSE(active[1].tasks[0].completed);
+  ASSERT_TRUE(m.runUntilCondition([](const Machine& machine) { return machine.driver()->status() == HostStatus::Finished; }));
+  const auto rows = buildStreamRows(m, nullptr);
+  ASSERT_EQ(rows.size(), 2u);
+  EXPECT_EQ(rows[1].name, "stream 1");
+  EXPECT_EQ(rows[1].queue, 1u);
+  ASSERT_EQ(rows[1].tasks.size(), 8u);
+  ASSERT_EQ(m.runtime().tasks().size(), 10u);
+  for (size_t i = 0; i < 8; ++i) {
+    EXPECT_EQ(rows[1].tasks[i].task_id, m.runtime().tasks()[i + 2].id);
+    EXPECT_TRUE(rows[1].tasks[i].completed);
+    EXPECT_FALSE(rows[1].tasks[i].executing);
+  }
+}
+
 }  // namespace
 }  // namespace tickrt

@@ -1,7 +1,10 @@
 #include "session/views.h"
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
+#include "script/driver.h"
 #include "sim/machine.h"
 
 namespace tickrt {
@@ -70,6 +73,51 @@ DatapathView buildDatapathView(const Machine& m, int device) {
   for (size_t lane = 0; lane < gpu.dmaJobs().size(); ++lane)
     view.dma.push_back(engineState(gpu.dmaJobs()[lane], EngineKind::Dma, static_cast<int>(lane)));
   return view;
+}
+
+std::vector<StreamRow> buildStreamRows(const Machine& m, const ScriptDriver* script) {
+  std::map<uint64_t, std::string> names;
+  if (script) {
+    for (const auto& [name, handle] : script->bindings()) {
+      if (script->program().symbols.at(name).kind == Symbol::Kind::Stream) names.emplace(handle, name);
+    }
+  }
+  std::vector<StreamRow> rows;
+  const auto& tasks = m.runtime().tasks();
+  for (const auto& stream : m.runtime().streams()) {
+    if (!stream.alive) continue;
+    std::string name = "default";
+    if (!stream.legacy_default) {
+      const auto it = names.find(stream.id);
+      name = it != names.end() ? it->second : "stream " + std::to_string(stream.id);
+    }
+    StreamRow row{stream.id, std::move(name), stream.queue, {}};
+    const auto& gpu = m.devices()[stream.device];
+    for (auto it = tasks.rbegin(); it != tasks.rend() && row.tasks.size() < 8; ++it) {
+      if (it->stream != stream.id) continue;
+      const auto hasTask = [&](const auto& job) { return job && job->task_id == it->id; };
+      const bool executing = hasTask(gpu.computeJob()) || std::ranges::any_of(gpu.dmaJobs(), hasTask);
+      row.tasks.push_back({it->id, it->name, gpu.regs().fence[stream.queue] >= it->queue_seq, executing});
+    }
+    std::ranges::reverse(row.tasks);
+    rows.push_back(std::move(row));
+  }
+  return rows;
+}
+
+std::vector<MemoryBlockView> buildMemoryMap(const Machine& m, int device) {
+  std::vector<MemoryBlockView> blocks;
+  const auto allocations = m.runtime().allocations(device);
+  auto allocation = allocations.begin();
+  for (const auto& block : m.runtime().memoryBlocks(device)) {
+    // Both tables are in address order, with one live allocation per used block.
+    blocks.push_back({block.offset, block.size, block.used, {}});
+    if (block.used) {
+      blocks.back().label = allocation->label;
+      ++allocation;
+    }
+  }
+  return blocks;
 }
 
 }  // namespace tickrt
