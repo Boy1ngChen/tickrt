@@ -130,5 +130,56 @@ TEST(Views, StreamRowsMarkCompletion) {
   }
 }
 
+TEST(Views, TimelinePairsBeginEnd) {
+  Machine m;
+  install(m, helloScript());
+  ASSERT_TRUE(m.runUntilCondition([](const Machine& machine) { return machine.driver()->status() == HostStatus::Finished; }));
+  const auto lanes = buildTimeline(m.trace(), m.cycle());
+  ASSERT_EQ(lanes.size(), 4u);
+  EXPECT_EQ(lanes[0].name, "Host API");
+  EXPECT_EQ(lanes[1].name, "gpu0 CP");
+  EXPECT_EQ(lanes[2].name, "gpu0 Compute");
+  EXPECT_EQ(lanes[3].name, "gpu0 DMA0");
+  size_t api = 0;
+  for (const auto& event : m.trace().events()) {
+    if (event.comp != TraceComp::HostApi) continue;
+    ASSERT_LT(api, lanes[0].bars.size());
+    const auto& bar = lanes[0].bars[api++];
+    EXPECT_EQ(bar.name, event.name);
+    EXPECT_EQ(bar.begin, event.cycle);
+    EXPECT_EQ(bar.end, event.cycle + event.duration);
+    EXPECT_FALSE(bar.open);
+  }
+  EXPECT_EQ(api, 8u);
+  EXPECT_EQ(lanes[0].bars.size(), api);
+  ASSERT_EQ(lanes[2].bars.size(), 1u);
+  const auto& relu = lanes[2].bars[0];
+  EXPECT_EQ(relu.name, "relu");
+  EXPECT_EQ(relu.stream_id, 0);
+  EXPECT_FALSE(relu.open);
+  EXPECT_GT(relu.end, relu.begin);
+  const auto decode = std::ranges::find(lanes[1].bars, relu.task_id, &TimelineBar::task_id);
+  ASSERT_NE(decode, lanes[1].bars.end());
+  EXPECT_EQ(decode->end, relu.begin);
+}
+
+TEST(Views, OpenBarEndsAtNow) {
+  Machine m;
+  install(m, helloScript());
+  ASSERT_TRUE(m.runUntilCondition([](const Machine& machine) { return machine.devices()[0].computeJob().has_value(); }));
+  const auto lanes = buildTimeline(m.trace(), m.cycle());
+  ASSERT_GE(lanes.size(), 3u);
+  ASSERT_FALSE(lanes[0].bars.empty());
+  const auto& call = lanes[0].bars.back();
+  EXPECT_EQ(call.name, "simLaunchKernel");
+  EXPECT_TRUE(call.open);
+  EXPECT_EQ(call.end, m.cycle());
+  ASSERT_EQ(lanes[2].bars.size(), 1u);
+  const auto& bar = lanes[2].bars[0];
+  EXPECT_TRUE(bar.open);
+  EXPECT_EQ(bar.begin, m.devices()[0].computeJob()->start_cycle);
+  EXPECT_EQ(bar.end, m.cycle());
+}
+
 }  // namespace
 }  // namespace tickrt

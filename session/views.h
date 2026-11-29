@@ -32,11 +32,19 @@
 //                                   ▼
 //             gui/ panels (planned) draw these values each frame
 //
+// What each layer does:
+//   script/ issues the host program's calls. runtime/ assigns work to queues.
+//   hw/ defines the packets and registers shared by the runtime and device.
+//   sim/ advances the engines; kernels/ computes a launch's output.
+//   trace/ records events as they happen. session/ reads live state and
+//   history into values that gui/ can draw.
+//
 // This file: the read-only side of session/. Each builder returns ordinary
 // values describing the supplied machine or log at its current cycle.
 // Intuition: read a scoreboard. The ring says which commands await pickup,
 // the engines say who is working, and the queue fences say who finished.
-// Reading order: RingView and PacketMarker, then DatapathView and its builder.
+// Reading order: follow a packet in DatapathView, find its stream in StreamRow,
+// inspect its buffers in MemoryBlockView, then its history in TimelineLane.
 // =============================================================================
 
 namespace tickrt {
@@ -92,5 +100,20 @@ struct MemoryBlockView {
 
 std::vector<StreamRow> buildStreamRows(const Machine& m, const ScriptDriver* script);
 std::vector<MemoryBlockView> buildMemoryMap(const Machine& m, int device);
+
+struct TimelineBar {
+  uint64_t begin, end;
+  std::string name;
+  uint64_t task_id;
+  int stream_id;
+  bool open;
+};
+
+struct TimelineLane {
+  std::string name;
+  std::vector<TimelineBar> bars;
+};
+
+std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now);
 
 }  // namespace tickrt

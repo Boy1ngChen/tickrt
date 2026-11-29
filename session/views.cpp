@@ -120,4 +120,65 @@ std::vector<MemoryBlockView> buildMemoryMap(const Machine& m, int device) {
   return blocks;
 }
 
+namespace {
+
+struct Track {
+  std::vector<TimelineBar> bars;
+  std::map<uint64_t, size_t> pending;
+
+  void record(const TraceEvent& e, uint64_t now, int stream) {
+    if (e.kind == TraceKind::Begin) {
+      pending[e.task_id] = bars.size();
+      bars.push_back({e.cycle, now, e.name, e.task_id, stream, true});
+    } else if (e.kind == TraceKind::End) {
+      const auto it = pending.find(e.task_id);
+      if (it == pending.end()) return;
+      auto& bar = bars[it->second];
+      bar.end = e.cycle;
+      bar.open = false;
+      pending.erase(it);
+    } else if (e.kind == TraceKind::Complete) {
+      const bool open = e.duration > now - e.cycle;
+      bars.push_back({e.cycle, open ? now : e.cycle + e.duration, e.name, e.task_id, stream, open});
+    }
+  }
+};
+
+struct DeviceTracks {
+  Track cp, compute;
+  std::map<uint32_t, Track> dma{{0, {}}};
+};
+
+}  // namespace
+
+std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now) {
+  Track host;
+  std::map<int, DeviceTracks> devices{{0, {}}};
+  std::map<uint64_t, int> streams;
+  for (const auto& e : log.events()) {
+    if (e.cycle > now) continue;
+    if (e.comp == TraceComp::Ring) streams.emplace(e.task_id, e.stream_id);
+    if (e.kind == TraceKind::Instant) continue;
+    const auto it = streams.find(e.task_id);
+    const int stream = e.stream_id < 0 && it != streams.end() ? it->second : e.stream_id;
+    switch (e.comp) {
+      case TraceComp::HostApi: host.record(e, now, stream); break;
+      case TraceComp::CommandProcessor: devices[e.device].cp.record(e, now, stream); break;
+      case TraceComp::Compute: devices[e.device].compute.record(e, now, stream); break;
+      case TraceComp::Dma: devices[e.device].dma[e.lane].record(e, now, stream); break;
+      default: break;
+    }
+  }
+  std::vector<TimelineLane> lanes;
+  lanes.push_back({"Host API", std::move(host.bars)});
+  for (auto& [id, gpu] : devices) {
+    const std::string prefix = "gpu" + std::to_string(id);
+    lanes.push_back({prefix + " CP", std::move(gpu.cp.bars)});
+    lanes.push_back({prefix + " Compute", std::move(gpu.compute.bars)});
+    for (auto& [lane, track] : gpu.dma)
+      lanes.push_back({prefix + " DMA" + std::to_string(lane), std::move(track.bars)});
+  }
+  return lanes;
+}
+
 }  // namespace tickrt
