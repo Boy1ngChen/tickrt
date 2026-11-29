@@ -1,11 +1,13 @@
 // The session layer saves exact cycle boundaries and replays the same machine and trace.
 // Run this file alone with: ctest --test-dir build -R 'SnapshotStore|SimSession'
+
 #include <gtest/gtest.h>
+
+#include <span>
 #include <utility>
 
 #include "script/run.h"
 #include "session/sim_session.h"
-
 #include "session/snapshot_store.h"
 
 namespace tickrt {
@@ -248,6 +250,46 @@ TEST(SimSession, FrameStopsWhenFailed) {
   session.frame(100);
   EXPECT_EQ(session.mode(), RunMode::Paused);
   EXPECT_EQ(session.script()->status(), HostStatus::Failed);
+}
+
+TEST(SimSession, AlreadyDueDecodeStillAdvances) {
+  MachineConfig cfg;
+  cfg.device.cp_decode_cycles = 0;
+  SimSession session(cfg);
+  ASSERT_FALSE(session.loadScript(example("hello.tks")));
+  while (session.script()->pc() < 4) session.stepLine();
+  const auto before = session.machine().cycle();
+  ASSERT_LT(session.machine().nextEventCycle(), before);
+  session.stepEvent();
+  ASSERT_EQ(session.machine().cycle(), before + 1);
+  session.stepLine();
+  EXPECT_GT(session.script()->pc(), 4u);
+}
+
+TEST(SnapshotStore, BackwardResyncReplacesOrInsertsInOrder) {
+  Machine m;
+  SnapshotStore store(4);
+  store.reset(m);
+  m.runUntil(4);
+  store.capture(m);
+  store.resyncAfter(8);
+  m.runUntil(12);
+  store.capture(m);
+  restoreSnapshot(m, store.latestAtOrBefore(4));
+  store.resyncAfter(4);
+  m.runUntil(8);
+  store.capture(m);
+  m.runUntil(12);
+  m.hostMemory().fill(0, 1, 42);
+  store.capture(m);
+  EXPECT_EQ(store.cycles(), (std::vector<uint64_t>{4, 8, 12}));
+  EXPECT_EQ(store.latestAtOrBefore(10).cycle, 8u);
+  EXPECT_EQ(store.latestAtOrBefore(12).cycle, 12u);
+  uint8_t byte = 0;
+  store.latestAtOrBefore(12).core.host_mem.read(0, std::span(&byte, 1));
+  EXPECT_EQ(byte, 42u);
+  store.discardAfter(8);
+  EXPECT_EQ(store.cycles(), (std::vector<uint64_t>{4, 8}));
 }
 
 }  // namespace

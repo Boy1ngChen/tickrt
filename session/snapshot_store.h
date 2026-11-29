@@ -2,7 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -64,7 +64,7 @@ class SnapshotStore {
   uint64_t interval_, next_;
   size_t capacity_;
   std::optional<Snapshot> initial_;
-  std::deque<Snapshot> recent_;
+  std::map<uint64_t, Snapshot> recent_;
 };
 
 void restoreSnapshot(Machine& m, const Snapshot& s);

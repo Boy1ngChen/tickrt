@@ -1,5 +1,6 @@
 #include "session/sim_session.h"
 
+#include <algorithm>
 #include <utility>
 #include <variant>
 
@@ -47,7 +48,7 @@ void SimSession::stepCycle() {
 }
 
 bool SimSession::advanceEvent() {
-  const uint64_t next = machine_.nextEventCycle();
+  const uint64_t next = std::max(machine_.cycle(), machine_.nextEventCycle());
   if (next == kNever) return false;
   advance(next + 1);
   return true;

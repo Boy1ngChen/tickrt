@@ -1,6 +1,7 @@
 #include "session/snapshot_store.h"
 
 #include <cassert>
+#include <iterator>
 #include <stdexcept>
 
 #include "sim/timing.h"
@@ -31,24 +32,23 @@ void SnapshotStore::resyncAfter(uint64_t cycle) {
 
 void SnapshotStore::capture(const Machine& m) {
   assert(m.cycle() == next_);
-  recent_.push_back(save(m));
-  if (recent_.size() > capacity_) recent_.pop_front();
+  recent_.insert_or_assign(m.cycle(), save(m));
+  if (recent_.size() > capacity_) recent_.erase(recent_.begin());
   resyncAfter(m.cycle());
 }
 
 const Snapshot& SnapshotStore::latestAtOrBefore(uint64_t cycle) const {
-  for (auto it = recent_.rbegin(); it != recent_.rend(); ++it)
-    if (it->cycle <= cycle) return *it;
-  return initial_.value();
+  const auto later = recent_.upper_bound(cycle);
+  return later == recent_.begin() ? initial_.value() : std::prev(later)->second;
 }
 
 void SnapshotStore::discardAfter(uint64_t cycle) {
-  while (!recent_.empty() && recent_.back().cycle > cycle) recent_.pop_back();
+  recent_.erase(recent_.upper_bound(cycle), recent_.end());
 }
 
 std::vector<uint64_t> SnapshotStore::cycles() const {
   std::vector<uint64_t> result;
-  for (const Snapshot& snapshot : recent_) result.push_back(snapshot.cycle);
+  for (const auto& [cycle, snapshot] : recent_) result.push_back(cycle);
   return result;
 }
 
