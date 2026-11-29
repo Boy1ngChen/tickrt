@@ -1,0 +1,59 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "script/driver.h"
+#include "session/snapshot_store.h"
+
+// =============================================================================
+// session/sim_session.h: control an interactive run of one script
+// =============================================================================
+//
+//  ┌─ gui/ (panels planned) ─────────────────────────────────────────────┐
+//  └────────┬────────────────────────────────────────────────────────────┘
+//           ▼ load / step / seek                ▲ read machine and trace
+//  ┌─ session/ ──────────────────────────────────────────────────────────┐
+//  │ SimSession  ◄── you are here                                        │
+//  │   source ──► Program ──► ScriptDriver on the Machine                │
+//  │   SnapshotStore ◄── save at boundaries; restore before replay       │
+//  └────────┬────────────────────────────────────────────────────────────┘
+//           ▼ run the host program
+//  ┌─ script/    interpret instructions and issue runtime calls          ┐
+//  └────────┬────────────────────────────────────────────────────────────┘
+//  ┌─ runtime/   maintain streams and order their work                   ┐
+//  └────────┬───── (1) write packet, (2) ring doorbell ──────────────────┘
+//  ┌─ hw/        host memory rings and device registers                  ┐
+//  └────────┬───── (3) fetch packet ─────────────────────────────────────┘
+//  ┌─ sim/       (4) dispatch to engines; kernels/ supplies the math     ┐
+//  └────────────── (5) write fence, (6) raise interrupt for runtime ─────┘
+//   trace/ records the events the GUI displays.
+//
+// This file: the session owns the running machine and its rewind history.
+// It keeps the immutable Program so reset can start a fresh driver.
+// Intuition: the playback controls on a recording. To go back to a cycle,
+// return to a saved position, then run forward until the clock reaches it.
+// Reading order: loadScript and reset -> step controls -> machine and script.
+// =============================================================================
+
+namespace tickrt {
+
+class SimSession {
+ public:
+  explicit SimSession(MachineConfig cfg = {});
+  std::optional<ScriptError> loadScript(std::string source);
+  void reset();
+
+  const Machine& machine() const { return machine_; }
+  const ScriptDriver* script() const;
+  const std::string& source() const { return source_; }
+
+ private:
+  Machine machine_;
+  SnapshotStore snapshots_;
+  std::string source_;
+  std::shared_ptr<const Program> program_;
+};
+
+}  // namespace tickrt

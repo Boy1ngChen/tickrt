@@ -2,6 +2,9 @@
 // Run this file alone with: ctest --test-dir build -R 'SnapshotStore|SimSession'
 #include <gtest/gtest.h>
 
+#include "script/run.h"
+#include "session/sim_session.h"
+
 #include "session/snapshot_store.h"
 
 namespace tickrt {
@@ -57,6 +60,27 @@ TEST(SnapshotStore, ResyncAfterKeepsSnapshots) {
   store.resyncAfter(16);
   EXPECT_EQ(store.nextCaptureCycle(), 20u);
   EXPECT_EQ(store.cycles(), (std::vector<uint64_t>{4}));
+}
+
+std::string example(const std::string& name) {
+  auto source = readScriptFile(std::string(TICKRT_SOURCE_DIR "/examples/") + name);
+  EXPECT_TRUE(source.has_value()) << name;
+  return source.value_or("");
+}
+
+TEST(SimSession, ParseErrorKeepsOldProgram) {
+  SimSession session;
+  const auto hello = example("hello.tks");
+  ASSERT_FALSE(session.loadScript(hello));
+  const auto* driver = session.script();
+  ASSERT_NE(driver, nullptr);
+  const auto hash = session.machine().stateHash();
+  const auto error = session.loadScript("unknown instruction");
+  ASSERT_TRUE(error);
+  EXPECT_EQ(error->line, 1);
+  EXPECT_EQ(session.source(), hello);
+  EXPECT_EQ(session.script(), driver);
+  EXPECT_EQ(session.machine().stateHash(), hash);
 }
 
 }  // namespace
