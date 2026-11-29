@@ -143,6 +143,7 @@ TEST(Views, StreamKeepsActiveCommandUntilItsFenceAdvances) {
   EXPECT_FALSE(rows[1].tasks[0].executing);
   m.step();
   rows = buildStreamRows(m, nullptr);
+  ASSERT_EQ(rows.size(), 2u);
   ASSERT_EQ(rows[1].tasks.size(), 1u);
   EXPECT_TRUE(rows[1].tasks[0].executing);
   EXPECT_FALSE(rows[1].tasks[0].completed);
