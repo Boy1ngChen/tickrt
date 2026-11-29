@@ -13,6 +13,12 @@ std::string taskName(const Runtime& rt, uint64_t id) {
   return it != tasks.end() && it->id == id ? it->name : "task " + std::to_string(id);
 }
 
+float progress(uint64_t now, uint64_t finish, uint64_t duration) {
+  if (now >= finish || duration == 0) return 1;
+  const uint64_t elapsed = duration - std::min(finish - now, duration);
+  return static_cast<float>(elapsed) / static_cast<float>(duration);
+}
+
 }  // namespace
 
 DatapathView buildDatapathView(const Machine& m, int device) {
@@ -20,6 +26,10 @@ DatapathView buildDatapathView(const Machine& m, int device) {
   const Device& gpu = m.devices().at(device);
   const auto& regs = gpu.regs();
   const auto& layout = m.layout();
+  if (const auto* driver = m.driver()) {
+    if (driver->status() == HostStatus::Busy) view.host_api = UnitState::Busy;
+    if (driver->status() == HostStatus::Blocked) view.host_api = UnitState::Stalled;
+  }
   const auto& events = m.trace().events();
   for (auto it = events.rbegin(); m.cycle() > 0 && it != events.rend() && it->cycle >= m.cycle() - 1; ++it) {
     if (it->cycle == m.cycle() - 1 && it->device == device && it->comp == TraceComp::Mmio && it->name == "doorbell") {
@@ -37,6 +47,28 @@ DatapathView buildDatapathView(const Machine& m, int device) {
     }
     view.rings.push_back(std::move(ring));
   }
+  const auto unitState = [&](bool busy) {
+    if (regs.status == DeviceStatus::Halted) return UnitState::Stalled;
+    return busy ? UnitState::Busy : UnitState::Idle;
+  };
+  const auto& decode = gpu.decoding();
+  view.cp = unitState(decode.has_value());
+  if (decode) {
+    const auto id = decode->packet.task_id;
+    view.packets.push_back({id, taskName(m.runtime(), id), PacketMarker::Stage::Decoding,
+                            decode->target, decode->engine_index,
+                            progress(m.cycle(), decode->finish_cycle, gpu.config().cp_decode_cycles)});
+  }
+  const auto engineState = [&](const std::optional<EngineJob>& job, EngineKind engine, int lane) {
+    if (job) {
+      view.packets.push_back({job->task_id, job->name, PacketMarker::Stage::Executing, engine, lane,
+                              progress(m.cycle(), job->finish_cycle, job->finish_cycle - job->start_cycle)});
+    }
+    return unitState(job.has_value());
+  };
+  view.compute = engineState(gpu.computeJob(), EngineKind::Compute, 0);
+  for (size_t lane = 0; lane < gpu.dmaJobs().size(); ++lane)
+    view.dma.push_back(engineState(gpu.dmaJobs()[lane], EngineKind::Dma, static_cast<int>(lane)));
   return view;
 }
 
