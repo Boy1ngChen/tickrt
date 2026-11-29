@@ -1,0 +1,23 @@
+# Five streams share four hardware queues: s1 and s5 both map to queue 1.
+# In Streams, compare their queue numbers. In Timeline, the independent 256-byte
+# upload on s5 waits for matmul on s1 even though the DMA engine is free.
+
+host   matrix_h, 256*256*4, rand
+host   payload_h, 256, seq
+host   result_h, 256
+alloc  matrix, 256*256*4
+alloc  square, 256*256*4
+alloc  payload, 256
+stream s1
+stream s2
+stream s3
+stream s4
+stream s5
+
+copy   matrix <- matrix_h, s1
+sync   s1
+launch matmul(matrix, matrix, square, 256, 256, 256), s1
+copy   payload <- payload_h, s5
+copy   result_h <- payload, s5
+sync   s5
+check  result_h == payload_h

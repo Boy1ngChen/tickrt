@@ -1,0 +1,16 @@
+# Missing cross-stream wait: relu reads x before the upload writes it.
+# In Timeline, the relu bar starts during the H2D copy. Script shows that the
+# check fails even after sync device: the kernel has already consumed the zeros.
+
+host   xh, 65536, rand
+host   yh, 65536
+alloc  x, 65536
+alloc  y, 65536
+stream s1
+stream s2
+
+copy   x <- xh, s1
+launch relu(x, y, 16384), s2
+copy   yh <- y, s2
+sync   device
+check  yh == relu_ref(xh)

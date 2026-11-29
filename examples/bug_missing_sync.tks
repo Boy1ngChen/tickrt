@@ -1,0 +1,14 @@
+# Missing host synchronization: the check reads yh while the download is in flight.
+# In Script, step to the failed check. In Datapath, the DMA engine is still copying
+# to the host. Insert "sync s1" before the check to wait for the new values.
+
+host   xh, 65536, rand
+host   yh, 65536
+alloc  x, 65536
+alloc  y, 65536
+stream s1
+
+copy   x <- xh, s1
+launch relu(x, y, 16384), s1
+copy   yh <- y, s1
+check  yh == relu_ref(xh)
