@@ -93,7 +93,15 @@ void App::frame() {
   panel("Registers", [&] { drawRegistersPanel(session); });
   panel("Device memory", [&] { drawMemoryPanel(session); });
   panel("Timeline", [&] { drawTimelinePanel(session); });
-  panel("Log", [] {});
+  panel("Log", [&] {
+    if (load_error) {
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.42f, 0.42f, 1));
+      if (load_error->line) ImGui::Text("Parse error on line %d", load_error->line);
+      ImGui::TextWrapped("%s", load_error->message.c_str());
+      ImGui::PopStyleColor();
+    }
+    drawLogPanel(session);
+  });
 }
 
 }  // namespace tickrt::gui
