@@ -23,13 +23,15 @@ const char* component(TraceComp comp) {
 
 }  // namespace
 
-void drawLogPanel(const SimSession& session) {
+void drawLogPanel(const SimSession& session, std::optional<size_t> max_checks) {
   drawDeviceFault(session);
   if (const auto* driver = session.script()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.42f, 0.42f, 1));
     if (const auto& error = driver->error())
       ImGui::TextWrapped("Runtime error on line %d: %s", error->line, error->message.c_str());
-    for (const auto& check : driver->checks()) {
+    const size_t limit = std::min(driver->checks().size(), max_checks.value_or(driver->checks().size()));
+    for (size_t i = 0; i < limit; ++i) {
+      const auto& check = driver->checks()[i];
       if (!check.passed) ImGui::TextWrapped("Check on line %d: %s", check.line, check.message.c_str());
     }
     ImGui::PopStyleColor();

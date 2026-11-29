@@ -104,6 +104,13 @@ int App::highlightedLine() const {
   return driver->currentLine().value_or(0);
 }
 
+size_t App::visibleChecks() const {
+  const auto* driver = session.script();
+  if (!driver) return 0;
+  if (step_check_cursor && *step_check_cursor < driver->checks().size()) return *step_check_cursor + 1;
+  return driver->checks().size();
+}
+
 bool App::checksPassed() const {
   if (load_error) return false;
   const auto* driver = session.script();
@@ -132,7 +139,7 @@ void App::frame() {
       ImGui::TextWrapped("%s", load_error->message.c_str());
       ImGui::PopStyleColor();
     }
-    drawLogPanel(session);
+    drawLogPanel(session, visibleChecks());
   });
 }
 

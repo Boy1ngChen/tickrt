@@ -53,7 +53,7 @@ void drawScriptPanel(App& app, SimSession& session) {
   }
   ImGui::SameLine();
   const bool stepping_checks = app.step_check_cursor && *app.step_check_cursor < driver.checks().size();
-  const size_t visible_checks = stepping_checks ? *app.step_check_cursor + 1 : driver.checks().size();
+  const size_t visible_checks = app.visibleChecks();
   if (stepping_checks) {
     ImGui::TextUnformatted("Paused");
   } else {

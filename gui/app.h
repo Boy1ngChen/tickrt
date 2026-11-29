@@ -46,6 +46,7 @@ class App {
   bool loadEditor();
   void stepLine();
   int highlightedLine() const;
+  size_t visibleChecks() const;
   void frame();
   bool checksPassed() const;
 
