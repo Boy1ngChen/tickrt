@@ -11,6 +11,19 @@ namespace {
 constexpr ImVec4 red{1.0f, 0.42f, 0.42f, 1.0f};
 constexpr ImVec4 green{0.40f, 0.84f, 0.58f, 1.0f};
 
+void drawSourceText(std::string_view text) {
+  constexpr size_t chunk = 1024;
+  while (text.size() > chunk) {
+    size_t bytes = chunk;
+    // Keep each glyph intact when ImGui clips a chunk outside the window.
+    while (bytes > chunk - 3 && (text[bytes] & 0xc0) == 0x80) --bytes;
+    ImGui::TextUnformatted(text.data(), text.data() + bytes);
+    ImGui::SameLine(0, 0);
+    text.remove_prefix(bytes);
+  }
+  ImGui::TextUnformatted(text.data(), text.data() + text.size());
+}
+
 void drawEditor(App& app) {
   if (ImGui::Button("Load and run") && app.loadEditor()) app.session.setRunning(true);
   if (app.load_error) {
@@ -76,7 +89,7 @@ void drawScriptPanel(App& app, SimSession& session) {
                             result ? green : ImGui::GetStyleColorVec4(ImGuiCol_Text));
       ImGui::Text("%3d %s", line, mark);
       ImGui::SameLine();
-      ImGui::TextUnformatted(text.data(), text.data() + text.size());
+      drawSourceText(text);
       ImGui::PopStyleColor();
       if (failed) ImGui::TextColored(red, "      %s", driver.error()->message.c_str());
       if (result && !result->passed) ImGui::TextColored(red, "      %s", result->message.c_str());
