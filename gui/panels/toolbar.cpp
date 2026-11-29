@@ -16,17 +16,22 @@ std::string grouped(uint64_t cycle) {
 void drawToolbar(App& app, SimSession& session) {
   const bool running = session.mode() == RunMode::Running;
   ImGui::BeginDisabled(!session.script() || app.editing);
-  if (ImGui::Button(running ? "Pause" : "Run")) session.setRunning(!running);
+  if (ImGui::Button(running ? "Pause" : "Run")) {
+    app.step_check_cursor.reset();
+    session.setRunning(!running);
+  }
   auto control = [&](const char* label, void (SimSession::*action)()) {
     ImGui::SameLine();
     if (ImGui::Button(label)) {
+      app.step_check_cursor.reset();
       session.setRunning(false);
       (session.*action)();
     }
   };
   control("Step", &SimSession::stepCycle);
   control("Next event", &SimSession::stepEvent);
-  control("Next line", &SimSession::stepLine);
+  ImGui::SameLine();
+  if (ImGui::Button("Next line")) app.stepLine();
   control("Step back", &SimSession::rewindCycle);
   control("Prev event", &SimSession::rewindEvent);
   control("Reset", &SimSession::reset);

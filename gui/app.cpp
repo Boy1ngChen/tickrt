@@ -59,6 +59,7 @@ App::App(Fonts fonts, std::string examples_dir) : fonts(fonts) {
 
 bool App::loadFile(const std::string& path) {
   session.setRunning(false);
+  step_check_cursor.reset();
   auto source = readScriptFile(path);
   if (!source) {
     load_error = ScriptError{0, "Cannot open " + path};
@@ -72,9 +73,35 @@ bool App::loadFile(const std::string& path) {
 
 bool App::loadEditor() {
   session.setRunning(false);
+  step_check_cursor.reset();
   load_error = session.loadScript(editor);
   editing = load_error.has_value();
   return !editing;
+}
+
+void App::stepLine() {
+  session.setRunning(false);
+  const auto* driver = session.script();
+  if (!driver) return;
+  if (step_check_cursor) {
+    if (*step_check_cursor + 1 < driver->checks().size()) {
+      ++*step_check_cursor;
+    } else {
+      step_check_cursor.reset();
+    }
+    return;
+  }
+  const size_t before = driver->checks().size();
+  session.stepLine();
+  if (driver->checks().size() > before) step_check_cursor = before;
+}
+
+int App::highlightedLine() const {
+  const auto* driver = session.script();
+  if (!driver) return 0;
+  if (step_check_cursor && *step_check_cursor < driver->checks().size())
+    return driver->checks()[*step_check_cursor].line;
+  return driver->currentLine().value_or(0);
 }
 
 bool App::checksPassed() const {

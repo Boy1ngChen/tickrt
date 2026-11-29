@@ -46,21 +46,34 @@ void drawScriptPanel(App& app, SimSession& session) {
   }
   const auto& driver = *session.script();
   if (ImGui::Button("Edit")) {
+    app.step_check_cursor.reset();
     session.setRunning(false);
     app.editing = true;
     return;
   }
   ImGui::SameLine();
-  switch (driver.status()) {
-    case HostStatus::Finished: ImGui::TextUnformatted("Finished"); break;
-    case HostStatus::Failed: ImGui::TextColored(red, "Failed"); break;
-    default: ImGui::TextUnformatted(session.mode() == RunMode::Running ? "Running" : "Paused");
+  const bool stepping_checks = app.step_check_cursor && *app.step_check_cursor < driver.checks().size();
+  const size_t visible_checks = stepping_checks ? *app.step_check_cursor + 1 : driver.checks().size();
+  if (stepping_checks) {
+    ImGui::TextUnformatted("Paused");
+  } else {
+    switch (driver.status()) {
+      case HostStatus::Finished: ImGui::TextUnformatted("Finished"); break;
+      case HostStatus::Failed: ImGui::TextColored(red, "Failed"); break;
+      default: ImGui::TextUnformatted(session.mode() == RunMode::Running ? "Running" : "Paused");
+    }
   }
   const auto& program = driver.program();
-  const int current = driver.currentLine().value_or(0);
-  const Instruction* equivalent = current ? &program.instructions[driver.pc()] : nullptr;
+  const int current = app.highlightedLine();
+  const Instruction* equivalent = nullptr;
+  if (stepping_checks) {
+    const auto it = std::ranges::find(program.instructions, current, &Instruction::line);
+    if (it != program.instructions.end()) equivalent = &*it;
+  } else if (current) {
+    equivalent = &program.instructions[driver.pc()];
+  }
   auto instruction = program.instructions.begin();
-  auto check = driver.checks().begin();
+  size_t check_index = 0;
   const float list_height = std::max(ImGui::GetTextLineHeight() * 3, ImGui::GetContentRegionAvail().y * 0.73f);
   ImGui::PushFont(app.fonts.mono, 0);
   if (ImGui::BeginChild("Source lines", {0, list_height}, ImGuiChildFlags_Borders,
@@ -75,7 +88,8 @@ void drawScriptPanel(App& app, SimSession& session) {
       const Instruction* ins = nullptr;
       if (instruction != program.instructions.end() && instruction->line == line) ins = &*instruction++;
       const CheckResult* result = nullptr;
-      if (check != driver.checks().end() && check->line == line) result = &*check++;
+      if (check_index < visible_checks && driver.checks()[check_index].line == line)
+        result = &driver.checks()[check_index++];
       const bool failed = driver.error() && driver.error()->line == line;
       const char* mark = result ? (result->passed ? "✓" : "✗") : " ";
       ImGui::PushID(line);

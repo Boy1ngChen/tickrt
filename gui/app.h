@@ -44,6 +44,8 @@ class App {
   App(Fonts fonts, std::string examples_dir);
   bool loadFile(const std::string& path);
   bool loadEditor();
+  void stepLine();
+  int highlightedLine() const;
   void frame();
   bool checksPassed() const;
 
@@ -51,6 +53,7 @@ class App {
   SimSession session;
   int speed = 5;
   bool editing = true;
+  std::optional<size_t> step_check_cursor;
   std::string editor;
   std::string filename;
   std::optional<ScriptError> load_error;
