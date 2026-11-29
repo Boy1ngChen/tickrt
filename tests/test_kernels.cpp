@@ -1,3 +1,15 @@
+// tests/test_kernels.cpp: tests for the kernels/ layer.
+//
+// Proves that the builtin kernel table is right (ids in registration order, argument names, cost
+// formulas, default grids), that kernel arguments pack and unpack correctly, that the ref::
+// functions compute the right math, and that each kernel's run() matches its ref:: function. It
+// also checks the edge cases: outputs that alias inputs, and bad addresses, oversized counts or
+// missing arguments, which must fault with the right DeviceError (and, for a bad read or an
+// oversized output, leave the output untouched).
+// Kernels run against VectorKernelMemory (tests/support/), not a real Device.
+//
+// Run only this file: ./build/tickrt_tests --gtest_filter='Kernels.*:Reference.*'
+
 #include <array>
 #include <cmath>
 #include <cstdint>
