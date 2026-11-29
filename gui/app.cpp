@@ -1,13 +1,13 @@
 #include "gui/app.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <system_error>
+#include <utility>
 
 #include <imgui_internal.h>
 
 #include "gui/panels/panels.h"
+#include "script/run.h"
 
 namespace tickrt::gui {
 namespace {
@@ -52,21 +52,20 @@ void panel(const char* title, auto draw) {
 App::App(Fonts fonts, std::string examples_dir) : fonts(fonts) {
   std::error_code error;
   for (const auto& file : std::filesystem::directory_iterator(examples_dir, error)) {
-    if (file.is_regular_file() && file.path().extension() == ".tks") examples.push_back(file.path());
+    if (file.path().extension() == ".tks" && file.is_regular_file(error)) examples.push_back(file.path());
   }
   std::ranges::sort(examples);
 }
 
 bool App::loadFile(const std::string& path) {
   session.setRunning(false);
-  std::error_code error;
-  std::ifstream file(path);
-  if (!file || !std::filesystem::is_regular_file(path, error)) {
+  auto source = readScriptFile(path);
+  if (!source) {
     load_error = ScriptError{0, "Cannot open " + path};
     editing = true;
     return false;
   }
-  editor.assign(std::istreambuf_iterator<char>(file), {});
+  editor = std::move(*source);
   filename = std::filesystem::path(path).filename().string();
   return loadEditor();
 }
@@ -80,8 +79,12 @@ bool App::loadEditor() {
 
 bool App::checksPassed() const {
   const auto* driver = session.script();
-  return driver && driver->status() == HostStatus::Finished && !driver->error() &&
-         !driver->checks().empty() && std::ranges::all_of(driver->checks(), &CheckResult::passed);
+  if (!driver || driver->status() != HostStatus::Finished || driver->error() || driver->checks().empty())
+    return false;
+  return std::ranges::all_of(driver->checks(), &CheckResult::passed) &&
+         std::ranges::all_of(session.machine().devices(), [](const Device& device) {
+           return device.regs().status == DeviceStatus::Ok && device.regs().error == DeviceError::None;
+         });
 }
 
 void App::frame() {
