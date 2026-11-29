@@ -1,3 +1,10 @@
+// Proves the public C API (runtime/ layer, runtime/sim_runtime.h and runtime/current_machine.h)
+// end to end: the tests install their own Machine with ScopedCurrentMachine (ErrorStrings needs
+// none) and call sim* functions like a CUDA program would. Covers the hello round trip, memcpy
+// kind and pointer checks, timing, sticky errors that never hang, one HostApi trace event per
+// call, ring-full retries, error strings, and devices, streams and events through their handles.
+// Run only these tests: ./build/tickrt_tests --gtest_filter='CApi.*'
+
 #include <gtest/gtest.h>
 
 #include <algorithm>

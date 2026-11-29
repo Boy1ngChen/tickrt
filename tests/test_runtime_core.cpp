@@ -1,3 +1,11 @@
+// Proves the core of the Runtime class (runtime/ layer, runtime/runtime.h): device and pinned
+// memory, copies and launches written into the rings, the retry when a ring is full, argument
+// checks, streams mapped round-robin onto hardware queues (and overlapping only across queues),
+// sticky device errors, the trace events of a call and the state hash. The tests call Runtime
+// methods directly, not the C API, and run the Machine themselves or with finish()
+// (tests/support/finish.h).
+// Run only these tests: ./build/tickrt_tests --gtest_filter='RuntimeCore.*'
+
 #include <gtest/gtest.h>
 
 #include <cstdint>

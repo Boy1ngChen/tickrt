@@ -18,6 +18,91 @@
 #include "sim/host_driver.h"
 #include "util/hash.h"
 
+// =============================================================================
+// runtime/runtime.h: Runtime, the host-side runtime behind the C API
+// =============================================================================
+//
+//  ┌──────────────────────────────────────────────────────────────────────┐
+//  │ host program        examples/*.cpp, examples/*.tks                   │
+//  └──────────────────────────────────┬───────────────────────────────────┘
+//                                     │ simMalloc, simMemcpyAsync, simLaunchKernel ...
+//  ┌──────────────────────────────────▼───────────────────────────────────┐
+//  │ runtime/                                                             │
+//  │  ┌─────────────────────────────────────────────────────────────────┐ │
+//  │  │ C API (sim_runtime.h): CUDA-like simMalloc, simLaunchKernel ... │ │
+//  │  │ runDirect (current_machine.h): in direct mode, runs each call   │ │
+//  │  │ to the end on the current Machine: issue, pay the cost, wait    │ │
+//  │  └───────┬──────────────────────────────────▲──────────────────────┘ │
+//  │          │ call a Runtime method            │ HostOp, the receipt:   │
+//  │          │                                  │ error, cost_cycles,    │
+//  │          │                                  │ wait, retry            │
+//  │  ┌───────▼──────────────────────────────────┴──────────────────────┐ │
+//  │  │ Runtime (runtime.h): the bookkeeping behind every call          │ │ ◄── you are here
+//  │  │ memory     RangeAllocator: device memory, pinned host heap      │ │
+//  │  │ streams    default stream = queue 0; created streams take       │ │
+//  │  │            queues 1, 2, 3, 0, 1 ... (round-robin)               │ │
+//  │  │ events     each one owns a semaphore slot: record = Signal      │ │
+//  │  │            packet, streamWaitEvent = Wait packet                │ │
+//  │  │ legacy     the default stream and the other streams wait for    │ │
+//  │  │ default    each other: implicit Wait packets                    │ │
+//  │  │ submit()   packets + kernel args into the ring, then one        │ │
+//  │  │            doorbell; ring full: write nothing, retry later      │ │
+//  │  │ serviceInterrupts()  clear irq; a device fault becomes sticky   │ │
+//  │  └───────┬───────────────────────────────────────────────▲─────────┘ │
+//  └──────────┼───────────────────────────────────────────────┼───────────┘
+//             │ (1) write packets into the stream's ring      │ (6) interrupt:
+//             │ (2) write the doorbell register               │     "fence moved"
+//  ┌──────────▼───────────────────────────────────────────────┴───────────┐
+//  │ hw/   host memory:  [ring q0][ring q1] ... [arg blocks][pinned heap] │
+//  │       registers:    doorbell  rptr  fence  semaphore  status  irq    │
+//  └──────┬──────────────────────────────────────────────────────▲────────┘
+//         │ (3) read the packet                                  │ (5) fence = seq,
+//         │                                                      │     raise irq
+//  ┌──────▼──────────────────────────────────────────────────────┴────────┐
+//  │ sim/  Device: command processor, compute engine, DMA engines         │
+//  │       (4) Launch -> compute engine (kernels/); Copy, Fill -> DMA     │
+//  │           engines; Signal, Wait, Nop: the command processor itself   │
+//  └──────────────────────────────────────────────────────────────────────┘
+//   sim/machine.h: the Machine owns the host and every Device and moves the clock.
+//   trace/ ◄── every box records what it does.     gui/ ── reads, never writes.
+//
+// What each layer does:
+//   host program  Says what to compute: allocate, copy, launch, wait.
+//   runtime/      The C API (sim_runtime.h) and its bookkeeping: streams, events,
+//                 allocations. Copies, fills, launches and event records/waits
+//                 become command packets, sent to the device only through hw/.
+//   hw/           The contract between host and device: rings in host memory and
+//                 memory-mapped registers. Pure data, no behavior.
+//   sim/          The hardware itself, advanced one clock cycle at a time.
+//   kernels/      The math a compute engine runs (relu, matmul ...).
+//   trace/, gui/  Observers. They never change simulation state.
+//
+// This file: the Runtime class and the records it keeps. It owns all host-side
+// bookkeeping: the allocators (RangeAllocator), the stream table (StreamRec),
+// the events and the semaphore slots behind them (EventRec, SemSlot), every
+// packet it has written (TaskRec) and each device's sticky error. It touches a
+// device only through hw/: it writes packets and argument blocks into host
+// memory, writes the doorbell, and reads the fence, semaphore and status
+// registers.
+//
+// Intuition: a dispatcher's desk. Each stream is a to-do list tied to one
+// loading bay (hardware queue); lists that share a bay are served in order even
+// when their jobs do not depend on each other. Sending work means putting all
+// its packets into the bay's ring first and ringing the bell (doorbell) once; if
+// the ring has no room, nothing is sent and the caller comes back later. An
+// event is a numbered flag (a semaphore): one packet raises it (Signal), another
+// waits for it (Wait), so streams wait for each other on the device, without the
+// host. The default stream is the strict list: it waits for what the other lists
+// sent, and they wait for it. When a device faults, the interrupt arrives and
+// the desk writes the error on that device's board (sticky error); every later
+// call that involves that device returns it.
+//
+// Reading order: Runtime: the memory, stream and asynchronous-work methods ->
+// submit() (the private method every packet goes through) -> the event methods
+// -> serviceInterrupts() and deviceError(). Then the records at the top:
+// StreamRec, TaskRec, EventRec, SemSlot.
+// =============================================================================
+
 namespace tickrt {
 
 // A stream. Ids 0..num_devices-1 are the legacy default streams of the devices; created streams
@@ -109,7 +194,10 @@ class Runtime {
   HostOp mallocHost(HostContext& ctx, uint64_t bytes, uint64_t* out, std::string_view label = {});
   HostOp freeHost(HostContext& ctx, uint64_t addr);  // synchronizes every device first through retry
 
-  // Streams. Created streams belong to the current device.
+  // Streams. Created streams belong to the current device. With 4 hardware queues they take
+  // queues 1, 2, 3, 0, 1 ... in creation order. Streams that share a queue run strictly one after
+  // the other even when their work is independent (a "false dependency", like CUDA with too few
+  // hardware connections).
   HostOp streamCreate(HostContext& ctx, int* out);
   HostOp streamDestroy(HostContext& ctx, int stream);
 
@@ -120,6 +208,9 @@ class Runtime {
 
   // Events (CUDA semantics: a record overwrites the captured state; waits and queries use the
   // latest record at call time). Events belong to the current device at creation.
+  // Each event owns one semaphore slot. eventRecord writes a Signal packet that sets the semaphore
+  // to a new, larger value; streamWaitEvent writes a Wait packet for that value, so the waiting
+  // happens on the device and the host never blocks. eventSynchronize makes the host wait for it.
   HostOp eventCreate(HostContext& ctx, int* out);
   HostOp eventDestroy(HostContext& ctx, int event);
   HostOp eventRecord(HostContext& ctx, int event, int stream);
@@ -218,6 +309,12 @@ class Runtime {
   // Writes the batch atomically into the stream's ring, rings the doorbell once and records the
   // tasks; or, when the ring lacks space, changes nothing and returns a retry. Prepends the
   // implicit waits of the legacy default stream semantics.
+  //
+  // Every packet the runtime sends goes through here. A launch on the default stream after work
+  // on created streams in queues 1 and 2 becomes, for example:
+  //   ring q0: [Wait fence q1 >= 5] [Wait fence q2 >= 3] [Launch relu]   then doorbell[0] = wptr
+  // A Launch's argument words go into the argument block of its ring slot (hw/layout.h), and the
+  // packet carries that block's host address.
   Submitted submit(HostContext& ctx, int stream, std::vector<Command> batch);
 
   std::vector<simError_t> sticky_;  // one per device
