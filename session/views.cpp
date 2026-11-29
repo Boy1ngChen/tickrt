@@ -178,7 +178,7 @@ struct Track {
 
 struct DeviceTracks {
   Track cp, compute;
-  std::map<uint32_t, Track> dma{{0, {}}};
+  std::map<uint32_t, Track> dma;
 };
 
 }  // namespace
@@ -186,7 +186,7 @@ struct DeviceTracks {
 std::vector<TimelineLane> buildTimeline(const TraceLog& log, uint64_t now, uint32_t num_copy_engines) {
   Track host;
   std::map<int, DeviceTracks> devices{{0, {}}};
-  for (uint32_t lane = 0; lane < std::max(1u, num_copy_engines); ++lane) devices[0].dma[lane];
+  for (uint32_t lane = 0; lane < num_copy_engines; ++lane) devices[0].dma[lane];
   std::map<uint64_t, int> streams;
   for (const auto& e : log.events()) {
     if (e.cycle > now) continue;

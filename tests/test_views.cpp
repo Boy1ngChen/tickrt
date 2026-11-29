@@ -204,6 +204,11 @@ TEST(Views, HostFailureStallsRuntimeApi) {
 
 TEST(Views, TimelineShowsIdleConfiguredDmaLanes) {
   TraceLog empty;
+  const auto zero = buildTimeline(empty, 0, 0);
+  ASSERT_EQ(zero.size(), 3u);
+  EXPECT_EQ(zero[0].name, "Host API");
+  EXPECT_EQ(zero[1].name, "gpu0 CP");
+  EXPECT_EQ(zero[2].name, "gpu0 Compute");
   const auto lanes = buildTimeline(empty, 0, 2);
   ASSERT_EQ(lanes.size(), 5u);
   EXPECT_EQ(lanes[0].name, "Host API");
