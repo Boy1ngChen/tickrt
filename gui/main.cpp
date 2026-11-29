@@ -138,6 +138,9 @@ int main(int argc, char** argv) {
   ImGui::DestroyContext();
   glfwDestroyWindow(window);
   glfwTerminate();
-  if (result == 0 && options.expect_checks && !app.checksPassed()) return 1;
+  if (result == 0 && options.expect_checks) {
+    if (app.load_error) return 3;
+    if (!app.checksPassed()) return 1;
+  }
   return result;
 }

@@ -14,7 +14,8 @@ void drawTimelinePanel(const SimSession& session) {
   bool follow = state->GetBool(follow_id, true);
   if (ImGui::Checkbox("Follow", &follow)) state->SetBool(follow_id, follow);
   const auto cycle = session.machine().cycle();
-  const auto lanes = buildTimeline(session.machine().trace(), cycle);
+  const auto dma_count = session.machine().devices().front().config().num_copy_engines;
+  const auto lanes = buildTimeline(session.machine().trace(), cycle, dma_count);
   const double now = static_cast<double>(cycle);
   const double fit = std::max(64.0, now * 1.08);
   const auto zoom_id = ImGui::GetID("Zoom");
@@ -73,7 +74,7 @@ void drawTimelinePanel(const SimSession& session) {
       if (ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(a, b))
         ImGui::SetTooltip("%s\nStart %llu · End %llu%s", bar.name.c_str(),
                           static_cast<unsigned long long>(bar.begin), static_cast<unsigned long long>(bar.end),
-                          bar.open ? " (active)" : "");
+                          bar.interrupted ? " (interrupted)" : bar.open ? " (active)" : "");
     }
   }
   if (now >= start && now <= start + span)

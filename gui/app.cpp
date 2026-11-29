@@ -78,6 +78,7 @@ bool App::loadEditor() {
 }
 
 bool App::checksPassed() const {
+  if (load_error) return false;
   const auto* driver = session.script();
   if (!driver || driver->status() != HostStatus::Finished || driver->error() || driver->checks().empty())
     return false;
