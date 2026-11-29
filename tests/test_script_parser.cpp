@@ -1,3 +1,14 @@
+// Tests for the script layer's parser (script/program.h).
+//
+// Proves that parseScript turns .tks text into the right Program (the spec example, byte
+// products, default grids, CRLF and trailing spaces, an empty script), that a bad line is
+// rejected with its line number and the expected message (undefined or redeclared names,
+// wrong kinds, kernel argument counts, copy sizes, reference expressions), that comments and
+// blank lines keep line numbers, and that cppEquivalent prints the expected C++ call for
+// every statement.
+//
+// Run only these: ./build/tickrt_tests --gtest_filter='ScriptParser.*'
+
 #include <string>
 #include <variant>
 #include <vector>
