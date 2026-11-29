@@ -59,7 +59,7 @@
 //  │      │             toChromeTraceJson()                                                   │
 //  │      │             chrome_export.h: one JSON text, open it in ui.perfetto.dev            │
 //  └──────┬───────────────────────────────────────────────────────────────────────────────────┘
-//         │ events(): session/views.h -> timeline and log panels
+//         │ events(): session/views.h (timeline) and gui/panels/log_panel.cpp (log)
 //  ┌──────▼───────────────────────────────────────────────────────────────┐
 //  │ gui/  shows the log and the machine state, read only; its only       │
 //  │       writes are control commands (run, step, rewind, reset).        │
