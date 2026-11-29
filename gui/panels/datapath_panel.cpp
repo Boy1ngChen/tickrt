@@ -34,12 +34,12 @@ void unit(const std::string& label, ImVec2 a, ImVec2 b, UnitState state) {
                 ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
 }
 
-void dot(ImVec2 p, const PacketMarker& packet, bool label) {
+void dot(ImVec2 p, const PacketMarker& packet, ImVec2 caption, const std::string& label) {
   auto* draw = ImGui::GetWindowDrawList();
   const float r = ImGui::GetFontSize() * 0.29f;
   draw->AddCircleFilled(p, r + 1, IM_COL32(26, 29, 35, 255));
   draw->AddCircleFilled(p, r, blue);
-  if (label) draw->AddText({p.x + r, p.y - ImGui::GetTextLineHeight()}, blue, packet.name.c_str());
+  draw->AddText(caption, blue, label.c_str());
   if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect({p.x - r, p.y - r}, {p.x + r, p.y + r}))
     ImGui::SetTooltip("%s · task %llu", packet.name.c_str(), static_cast<unsigned long long>(packet.task_id));
 }
@@ -67,7 +67,8 @@ void drawDatapathPanel(const SimSession& session) {
   const float width = std::max(ImGui::GetContentRegionAvail().x - 2, 27 * em);
   auto at = [&](float x, float y) { return ImVec2{origin.x + x * width + 1, origin.y + y * em}; };
   const float ring_y = 5.3f, row = 1.32f;
-  const float rings_end = ring_y + row * view.rings.size();
+  const auto queued = std::ranges::count(view.packets, PacketMarker::Stage::InRing, &PacketMarker::stage);
+  const float rings_end = ring_y + row * (view.rings.size() + queued);
   const float cp = rings_end + 1.4f, engine = cp + 4.7f, memory = engine + 3.1f;
   ImGui::Dummy({width + 2, (memory + 2) * em});
   auto* draw = ImGui::GetWindowDrawList();
@@ -79,8 +80,8 @@ void drawDatapathPanel(const SimSession& session) {
   wire(at(0.64f, 2.35f), at(0.71f, 2.35f));
   wire(at(0.855f, 3.3f), at(0.855f, ring_y));
   draw->AddText(at(0, 3.9f), muted, "Ring buffers");
+  float y = ring_y;
   for (const auto& ring : view.rings) {
-    const float y = ring_y + ring.queue * row;
     draw->AddText(at(0, y), muted, std::format("q{}", ring.queue).c_str());
     const float pitch = 0.72f / ring.capacity;
     for (uint32_t i = 0; i < ring.capacity; ++i) {
@@ -89,6 +90,17 @@ void drawDatapathPanel(const SimSession& session) {
                           ring.slot_task_ids[i] ? amber : idle);
     }
     draw->AddText(at(0.80f, y), muted, std::format("r{} w{}", ring.rptr, ring.wptr).c_str());
+    const float slot_y = y + 0.52f;
+    y += row;
+    for (const auto& packet : view.packets) {
+      if (packet.stage != PacketMarker::Stage::InRing || packet.lane != static_cast<int>(ring.queue)) continue;
+      const auto slot = std::ranges::find(ring.slot_task_ids, packet.task_id) - ring.slot_task_ids.begin();
+      const auto mark = at(0.065f + (slot + 0.5f) * pitch, slot_y);
+      const auto label = std::format("[{}] {}", slot, packet.name);
+      const float x = std::min(mark.x, at(1, y).x - ImGui::CalcTextSize(label.c_str()).x);
+      dot(mark, packet, {x, at(0, y).y}, label);
+      y += row;
+    }
   }
   wire(at(0.5f, rings_end), at(0.5f, cp));
   draw->AddText(at(0, rings_end + 0.1f), muted, "GPU 0");
@@ -105,17 +117,13 @@ void drawDatapathPanel(const SimSession& session) {
   }
   unit("Device memory", at(0, memory), at(1, memory + 1.9f), UnitState::Idle);
   for (const auto& packet : view.packets) {
-    if (packet.stage == PacketMarker::Stage::InRing) {
-      const auto& ring = view.rings[packet.lane];
-      const auto it = std::ranges::find(ring.slot_task_ids, packet.task_id);
-      const float slot = static_cast<float>(it - ring.slot_task_ids.begin());
-      dot(at(0.065f + (slot + 0.5f) * 0.72f / ring.capacity, ring_y + packet.lane * row + 0.52f), packet, false);
-    } else if (packet.stage == PacketMarker::Stage::Decoding) {
-      dot(at(0.31f, cp + 0.25f), packet, true);
-    } else {
+    if (packet.stage == PacketMarker::Stage::InRing) continue;
+    ImVec2 mark = at(0.31f, cp + 0.25f);
+    if (packet.stage == PacketMarker::Stage::Executing) {
       const float x = engineX(packet.engine == EngineKind::Compute ? 0 : packet.lane + 1);
-      dot(at(std::lerp(0.5f, x, packet.progress), std::lerp(cp + 2, engine, packet.progress)), packet, true);
+      mark = at(std::lerp(0.5f, x, packet.progress), std::lerp(cp + 2, engine, packet.progress));
     }
+    dot(mark, packet, {mark.x + 0.3f * em, mark.y - em}, packet.name);
   }
 }
 

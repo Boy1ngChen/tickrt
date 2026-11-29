@@ -74,7 +74,9 @@ void drawScriptPanel(App& app, SimSession& session) {
       ImGui::SetCursorPos(start);
       ImGui::PushStyleColor(ImGuiCol_Text, failed || (result && !result->passed) ? red :
                             result ? green : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-      ImGui::Text("%3d %s %.*s", line, mark, static_cast<int>(text.size()), text.data());
+      ImGui::Text("%3d %s", line, mark);
+      ImGui::SameLine();
+      ImGui::TextUnformatted(text.data(), text.data() + text.size());
       ImGui::PopStyleColor();
       if (failed) ImGui::TextColored(red, "      %s", driver.error()->message.c_str());
       if (result && !result->passed) ImGui::TextColored(red, "      %s", result->message.c_str());
