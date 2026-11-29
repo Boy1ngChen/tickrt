@@ -72,9 +72,11 @@ add_test(NAME cli_hello COMMAND tickrt_cli run ${CMAKE_SOURCE_DIR}/examples/hell
 set_tests_properties(cli_hello PROPERTIES TIMEOUT 60)
 
 if(TICKRT_BUILD_GUI)
-  add_executable(tickrt_gui gui/main.cpp gui/fonts.cpp)
+  add_executable(tickrt_gui gui/main.cpp gui/fonts.cpp gui/app.cpp
+    gui/panels/toolbar.cpp)
+  target_compile_definitions(tickrt_gui PRIVATE TICKRT_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
   target_link_libraries(tickrt_gui PRIVATE tickrt_core tickrt_imgui)
   tickrt_target_warnings(tickrt_gui)
-  add_test(NAME gui_smoke COMMAND tickrt_gui --frames 30)
+  add_test(NAME gui_smoke COMMAND tickrt_gui --frames 600 --script ${CMAKE_SOURCE_DIR}/examples/two_streams.tks --expect-checks-pass)
   set_tests_properties(gui_smoke PROPERTIES TIMEOUT 60)
 endif()

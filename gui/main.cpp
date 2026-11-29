@@ -12,20 +12,23 @@
 
 #include <GLFW/glfw3.h>
 
-#include "gui/fonts.h"
+#include "gui/app.h"
 
 namespace {
 
 struct Options {
-  std::optional<long> frames;  // render this many frames, then exit 0
-  std::string script;          // parsed and ignored until the script panel exists
+  std::optional<long> frames;
+  std::optional<std::string> script;
+  bool expect_checks = false;
 };
 
 // Returns the exit code on failure; nullopt when parsing succeeded.
 std::optional<int> parseArgs(int argc, char** argv, Options& out) {
   for (int i = 1; i < argc; ++i) {
     std::string_view arg = argv[i];
-    if (arg == "--frames" || arg == "--script") {
+    if (arg == "--expect-checks-pass") {
+      out.expect_checks = true;
+    } else if (arg == "--frames" || arg == "--script") {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "missing value for %s\n", argv[i]);
         return 2;
@@ -52,17 +55,6 @@ std::optional<int> parseArgs(int argc, char** argv, Options& out) {
 
 void glfwErrorCallback(int error, const char* description) {
   std::fprintf(stderr, "GLFW error %d: %s\n", error, description);
-}
-
-void drawAbout(const tickrt::gui::Fonts& fonts) {
-  ImGui::Begin("About");
-  ImGui::PushFont(fonts.ui, 0.f);
-  ImGui::TextUnformatted("Hello, TickRT");
-  ImGui::PopFont();
-  ImGui::PushFont(fonts.mono, 0.f);
-  ImGui::TextUnformatted("simMalloc(&x, 3136); # \xE4\xB8\xAD\xE6\x96\x87\xE6\xB3\xA8\xE9\x87\x8A");
-  ImGui::PopFont();
-  ImGui::End();
 }
 
 }  // namespace
@@ -106,8 +98,21 @@ int main(int argc, char** argv) {
   ImGui_ImplOpenGL3_Init(glsl_version);
   const tickrt::gui::Fonts fonts = tickrt::gui::loadFonts(io);
 
+  tickrt::gui::App app(fonts, TICKRT_EXAMPLES_DIR);
+  int result = 0;
+  if (options.script) {
+    if (app.loadFile(*options.script)) {
+      app.session.setRunning(true);
+    } else {
+      std::fprintf(stderr, "%s: line %d: %s\n", options.script->c_str(),
+                   app.load_error->line, app.load_error->message.c_str());
+      if (options.expect_checks) result = 3;
+    }
+  }
+  if (options.expect_checks) app.speed = 10;
+
   long frames_rendered = 0;
-  while (!glfwWindowShouldClose(window)) {
+  while (result == 0 && !glfwWindowShouldClose(window)) {
     if (options.frames && frames_rendered >= *options.frames) break;
     glfwPollEvents();
 
@@ -115,8 +120,7 @@ int main(int argc, char** argv) {
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
-    ImGui::DockSpaceOverViewport();
-    drawAbout(fonts);
+    app.frame();
 
     ImGui::Render();
     int width = 0, height = 0;
@@ -134,5 +138,6 @@ int main(int argc, char** argv) {
   ImGui::DestroyContext();
   glfwDestroyWindow(window);
   glfwTerminate();
-  return 0;
+  if (result == 0 && options.expect_checks && !app.checksPassed()) return 1;
+  return result;
 }
